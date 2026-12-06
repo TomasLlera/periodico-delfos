@@ -11,6 +11,18 @@ después.
 
 ---
 
+## Para la defensa (diciembre 2026)
+
+Dos PRs cada uno, con review cruzada. Cada encargo termina con las preguntas
+que el tribunal puede hacer sobre esa parte.
+
+- `defensa-marco.md` — la cobertura en el CI y el test del auto-posteo
+  (Inngest). Revisa Brian.
+- `defensa-brian.md` — la regla de las queries, el `.gitignore` y el test de
+  `publicarNota`. Revisa Marco.
+
+---
+
 ## `planilla-de-carga.md` — hecha, sin el entregable que decide si sirve
 
 La planilla existe y está cerrada, con la cola offline incluida (Step 13). Lo
