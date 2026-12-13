@@ -315,16 +315,17 @@ describe('postearNota — si la red social falla', () => {
   })
 
   /**
-   * "No rompe la publicación": la función no tira y nunca escribe la nota.
-   * Lo único que toca es `social_posts`; la nota ya estaba publicada antes de
-   * que esto corriera, y sigue igual.
+   * "No rompe la publicación": la nota ya estaba publicada antes de que esto
+   * corriera —la función sólo la lee, no tiene cómo escribirla— y aunque las
+   * tres redes fallen, la función termina sin tirar y deja anotado cada error.
    */
-  it('no rompe la publicación: la función termina sin tirar y sólo lee la nota', async () => {
+  it('no rompe la publicación: aunque fallen las tres, termina sin tirar y anota cada error', async () => {
     publicar.mockResolvedValue({ error: 'Las tres redes caídas' })
 
     await expect(correr()).resolves.toEqual({ posteadas: [] })
-    expect(notaEnLaBase).toEqual(nota())
-    expect(registro.marcarFallo).toHaveBeenCalledTimes(3)
+    for (const red of ['facebook', 'instagram', 'x'] as const) {
+      expect(estado(red)).toMatchObject({ status: 'failed', error_message: 'Las tres redes caídas' })
+    }
   })
 
   /**
