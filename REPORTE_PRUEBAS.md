@@ -3,6 +3,7 @@
 **Fecha:** 06/11/2026 · **Sistema bajo prueba:** Periódico Delfos (Next.js 15 +
 Supabase, desplegado en Vercel) · **Versión evaluada:** `cfb426c`
 · **Actualizado:** 12/12/2026 sobre `bc0c582` — se agregan DEF-14 a DEF-20 (§4.1)
+· **13/12/2026:** DEF-20 corregido en `3dbc8cd`, en revisión
 
 > **Qué es este documento y qué no.** Es el informe final con el formato de la
 > clase 10 (resumen, alcance, resultados, defectos, riesgos, recomendación,
@@ -159,7 +160,7 @@ y contra producción el 12/12/2026.
 | DEF-17 | El campo del buscador tiene letra de 13,6 px (`text-[0.85rem]`): Safari de iPhone agranda la página al enfocarlo | Baja | Media | **Abierto** — issue #14 | `BuscadorHeader.tsx:126`; medición en DevTools a 375 px (29/10). Falta confirmarlo en iPhone real (R-03) |
 | DEF-18 | La ficha de partido no tiene `<h1>`: la página le pasa `nivelTitulo={2}` a la planilla, al revés de lo que dice su propio comentario | Baja | Baja | **Abierto** — issue #16 | `src/app/partido/[slug]/page.tsx:120-122`; producción 12/12: 0 elementos `<h1>` en `/partido/prueba-demo-no-publicar` |
 | DEF-19 | Ficha de partido en celular: al girar salta al pie, la carga completa tarda ~10 s en 4G lenta y los links de jugadoras miden 36 px | Baja | Media | **Abierto** — issue #13 | Ejecución emulada del 15/10 (360 × 640, 4G lenta, CPU 4×). Sin captura; falta repetirlo en un Android real |
-| DEF-20 | La fecha del partido (y de las notas) se formatea en el huso del servidor: Vercel corre en UTC y un partido del 12/12 a las 21:00 se muestra como **13 de diciembre** | Media | Media | **Abierto** — issue a crear | `src/lib/formato.test.ts` (3 casos en UTC marcados `it.fails`); producción 12/12: la ficha de `prueba-demo-no-publicar` dice "13 de diciembre de 2026" |
+| DEF-20 | La fecha del partido (y de las notas) se formatea en el huso del servidor: Vercel corre en UTC y un partido del 12/12 a las 21:00 se muestra como **13 de diciembre** | Media | Media | **Corregido, en revisión** `3dbc8cd` — rama `fix/fecha-huso-argentina`, sin issue | `src/lib/formato.test.ts`: los 3 casos en UTC pasan de `it.fails` a `it`, más los bordes 23:59 / 00:30 y el 31/12 (`filtro-notas.ts:110`). Antes del arreglo: producción 12/12, la ficha de `prueba-demo-no-publicar` dice "13 de diciembre de 2026" |
 
 **DEF-18 es sólo la mitad del issue #16.** El issue también dice que el menú no
 marca la sección en una nota; esa parte es el hallazgo que este mismo informe
