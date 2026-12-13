@@ -2,19 +2,67 @@ import { format, formatDistanceToNowStrict } from 'date-fns'
 import { es } from 'date-fns/locale'
 import type { Categoria, Evento, PartidoConEquipos } from '@/types'
 
+/**
+ * El huso en el que se leen todas las fechas del sitio.
+ *
+ * DEF-20: `format()` de date-fns lee el instante en el huso **del proceso**.
+ * Vercel corre en UTC, así que un partido del 12/12 a las 21:00 de acá
+ * —`2026-12-13T00:00Z` en la base— se mostraba como "13 de diciembre". En una
+ * máquina con hora argentina daba bien, y por eso no se veía en desarrollo.
+ */
+const HUSO_SITIO = 'America/Argentina/Buenos_Aires'
+
+const PARTES_EN_ARGENTINA = new Intl.DateTimeFormat('en-US', {
+  timeZone: HUSO_SITIO,
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: 'numeric',
+  second: 'numeric',
+  hourCycle: 'h23',
+})
+
+/**
+ * Un `Date` cuyos campos locales (día, hora…) son los de Argentina en ese
+ * instante, sea cual sea el huso de la máquina.
+ *
+ * Sólo sirve para **mostrar**: el instante que representa está corrido, así
+ * que no se guarda ni se compara con otras fechas.
+ */
+function enArgentina(iso: string): Date {
+  const partes: Record<string, number> = {}
+  for (const { type, value } of PARTES_EN_ARGENTINA.formatToParts(new Date(iso))) {
+    if (type !== 'literal') partes[type] = Number(value)
+  }
+  return new Date(
+    partes.year,
+    partes.month - 1,
+    partes.day,
+    partes.hour,
+    partes.minute,
+    partes.second,
+  )
+}
+
+/** El año de un instante en hora argentina: el 31/12 a las 22:00 sigue siendo ese año. */
+export function anioEnArgentina(iso: string): number {
+  return enArgentina(iso).getFullYear()
+}
+
 /** "2 de agosto de 2026" */
 export function fechaLarga(iso: string): string {
-  return format(new Date(iso), "d 'de' MMMM 'de' yyyy", { locale: es })
+  return format(enArgentina(iso), "d 'de' MMMM 'de' yyyy", { locale: es })
 }
 
 /** "2 ago" — para chips y listados donde el espacio manda. */
 export function fechaCorta(iso: string): string {
-  return format(new Date(iso), 'd MMM', { locale: es })
+  return format(enArgentina(iso), 'd MMM', { locale: es })
 }
 
 /** "sábado 2/8, 15:30" — para el próximo partido. */
 export function fechaHoraPartido(iso: string): string {
-  return format(new Date(iso), "EEEE d/M', ' HH:mm", { locale: es })
+  return format(enArgentina(iso), "EEEE d/M', 'HH:mm", { locale: es })
 }
 
 /** "hace 3 días" */

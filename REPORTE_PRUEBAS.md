@@ -2,6 +2,7 @@
 
 **Fecha:** 06/11/2026 · **Sistema bajo prueba:** Periódico Delfos (Next.js 15 +
 Supabase, desplegado en Vercel) · **Versión evaluada:** `cfb426c`
+· **Actualizado:** 12/12/2026 sobre `bc0c582` — se agregan DEF-14 a DEF-20 (§4.1)
 
 > **Qué es este documento y qué no.** Es el informe final con el formato de la
 > clase 10 (resumen, alcance, resultados, defectos, riesgos, recomendación,
@@ -142,6 +143,58 @@ No son lo mismo, y los dos primeros lo muestran bien.
 | DEF-11 | `reuseExistingServer` de Playwright toma cualquier servidor que haya en el puerto 3100, **incluido uno olvidado con un build viejo**: la suite entera reporta contra código que no es el que se quiere probar | Alta | **Alta** | **Cerrado** |
 | DEF-12 | `/demo/nota` incumple `aria-prohibited-attr` por el markup del reproductor embebido de YouTube (`div.html5-video-player` con `aria-label` y sin rol) | Media | Baja | **Cerrado** |
 | DEF-13 | `medidas.spec.ts` da falsos rojos: `/_vercel/insights/script.js` da 404 en local —solo existe desplegado— y con 10 proyectos en paralelo falla en las rutas que estan en vuelo. Aislado pasa 34 de 34 | Baja | Media | **Cerrado** |
+
+### 4.1 Defectos agregados el 12/12/2026 (DEF-14 a DEF-20)
+
+Esta actualización unifica la numeración: los issues #11–#18 de GitHub usaban
+`[DEF-01]`…`[DEF-08]` con un orden propio que chocaba con el de esta tabla. Los
+DEF-01 a DEF-13 de arriba no cambian. Estado verificado contra `main @ bc0c582`
+y contra producción el 12/12/2026.
+
+| ID | Defecto | Severidad | Prioridad | Estado | Evidencia |
+|---|---|---|---|---|---|
+| DEF-14 | Ninguna formación se podía guardar: la migración 0020 agregó `formaciones.equipo_id not null` y `guardarFormacion()` no lo mandaba (Postgres `23502`). Como el `delete` ya había pasado, el partido quedaba **sin formación** | Alta | **Alta** | **Cerrado** `9fe87b5` (18/11) | Mensaje del commit `9fe87b5`; reportado por el cliente al cargar la fecha 6 |
+| DEF-15 | CI de `main` en rojo: el job `estados` (paso "Códigos de estado") falló en `66e852b`, `c016bb8` y `2499b7d` (12–13/11) | Media | **Alta** | **Cerrado** 12/12 | Corridas 43326515236, 43333031195 y 43338195642 en `failure`; check-run **150847453450** (job `estados` sobre `bc0c582`) en `success` el 12/12/2026 23:39 UTC |
+| DEF-16 | Un corte de red al publicar puede perder la nota o duplicarla, con dos posteos a redes que no se deshacen | Alta | **Alta** | **Abierto** — issue #17 | Reportado el 15/10 (`dc28ce9`); el arreglo está en `fix/editor-sin-senal`, **sin mergear**; `REPORTE_CALIDAD.md` §3 #18. No reproducido por nosotros |
+| DEF-17 | El campo del buscador tiene letra de 13,6 px (`text-[0.85rem]`): Safari de iPhone agranda la página al enfocarlo | Baja | Media | **Abierto** — issue #14 | `BuscadorHeader.tsx:126`; medición en DevTools a 375 px (29/10). Falta confirmarlo en iPhone real (R-03) |
+| DEF-18 | La ficha de partido no tiene `<h1>`: la página le pasa `nivelTitulo={2}` a la planilla, al revés de lo que dice su propio comentario | Baja | Baja | **Abierto** — issue #16 | `src/app/partido/[slug]/page.tsx:120-122`; producción 12/12: 0 elementos `<h1>` en `/partido/prueba-demo-no-publicar` |
+| DEF-19 | Ficha de partido en celular: al girar salta al pie, la carga completa tarda ~10 s en 4G lenta y los links de jugadoras miden 36 px | Baja | Media | **Abierto** — issue #13 | Ejecución emulada del 15/10 (360 × 640, 4G lenta, CPU 4×). Sin captura; falta repetirlo en un Android real |
+| DEF-20 | La fecha del partido (y de las notas) se formatea en el huso del servidor: Vercel corre en UTC y un partido del 12/12 a las 21:00 se muestra como **13 de diciembre** | Media | Media | **Abierto** — issue a crear | `src/lib/formato.test.ts` (3 casos en UTC marcados `it.fails`); producción 12/12: la ficha de `prueba-demo-no-publicar` dice "13 de diciembre de 2026" |
+
+**DEF-18 es sólo la mitad del issue #16.** El issue también dice que el menú no
+marca la sección en una nota; esa parte es el hallazgo que este mismo informe
+declara **inválido** (ver "Dos correcciones" más abajo). DEF-18 registra sólo el
+`<h1>` faltante, que sí reproduce.
+
+#### DEF-20: dónde está la causa
+
+- **Se guarda bien.** `partidos.fecha_hora` es `timestamptz`, y `localAIso()`
+  (`src/lib/entidades/campos.ts`) traduce lo que se carga en el panel con
+  `-03:00` fijo. Las 21:00 del 12/12 quedan como `2026-12-13T00:00:00Z`, que es
+  el instante correcto.
+- **Se muestra mal.** `fechaLarga`, `fechaCorta` y `fechaHoraPartido`
+  (`src/lib/formato.ts`) usan `format()` de date-fns, que lee el instante en el
+  huso **del proceso**. En una máquina con hora argentina da el 12; en Vercel
+  (UTC) da el 13. Por eso no se veía en desarrollo.
+- **Alcance.** Toda fecha entre las 21:00 y las 23:59 hora argentina sale con el
+  día siguiente: fichas, chips de resultados, la barra del próximo partido, los
+  posteos a redes (`social/compose.ts` usa `fechaHoraPartido`) y la fecha de las
+  notas. `filtro-notas.ts:110` (`getFullYear()`) tiene la misma causa el 31/12.
+- **Lo que **no** tiene la falla:** el panel. `isoALocal()` ya resuelve el huso
+  a mano, con un comentario que explica exactamente este riesgo.
+
+#### Equivalencia con los issues de GitHub
+
+| Issue | Título actual | Número unificado |
+|---|---|---|
+| #11 | `[DEF-01]` marcador sin goles | DEF-01 (ya coincide) |
+| #12 | `[DEF-02]` nota inexistente responde 200, pantalla en inglés | DEF-02 + DEF-05 de este informe, **ambos cerrados**; el issue sigue abierto |
+| #13 | `[DEF-03]` ficha en celular | **DEF-19** |
+| #14 | `[DEF-04]` buscador 13,6 px | **DEF-17** |
+| #15 | `[DEF-05]` botones de compartir 40 px | Recategorizado: cumple AA (ver más abajo), no es defecto |
+| #16 | `[DEF-06]` menú sin marca + ficha sin h1 | **DEF-18** (sólo el h1) |
+| #17 | `[DEF-07]` corte de red al publicar | **DEF-16** |
+| #18 | `[DEF-08]` `/api/inngest` responde 500 | DEF-09 de este informe |
 
 **DEF-13 ya tiene precedente en el repo.** El proyecto `rendimiento` corre con
 `fullyParallel: false` por exactamente esto, y su comentario lo mide: "en
