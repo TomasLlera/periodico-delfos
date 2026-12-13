@@ -168,6 +168,22 @@ describe('publicarNota — lo que se rechaza antes de escribir', () => {
     expect(enviarAInngest).not.toHaveBeenCalled()
   })
 
+  /**
+   * Pasa Zod —un borrador puede tener el cuerpo vacío— pero no se publica.
+   * Es el mismo chequeo que hace el formulario antes de abrir la vista previa,
+   * repetido acá porque el action se puede llamar sin pasar por ahí.
+   */
+  it('una nota que no se puede publicar (cuerpo vacío): 400 con el motivo, sin escribir nada', async () => {
+    const r = await publicarNota({ ...NOTA, cuerpo: { type: 'doc', content: [] } }, null)
+
+    expect(r.codigo).toBe('no_publicable')
+    expect(errorDeResultado(r).estado).toBe(400)
+    expect(r.motivos).toEqual(['El cuerpo está vacío'])
+    expect(escrituras).toEqual([])
+    expect(revalidatePath).not.toHaveBeenCalled()
+    expect(enviarAInngest).not.toHaveBeenCalled()
+  })
+
   it('fecha elegida en el futuro: fecha_invalida (400), sin escribir nada', async () => {
     const r = await publicarNota({ ...NOTA, publicada_en: '2027-03-01T12:00:00.000Z' }, null)
 
