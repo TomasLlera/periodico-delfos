@@ -7,6 +7,7 @@ import {
   ladoDelEvento,
   ladosDelPartido,
   golesResumidos,
+  mensajeSinEventos,
   resumenGoles,
   suplentes,
   titulares,
@@ -464,5 +465,42 @@ describe('golesResumidos', () => {
   it('no dibuja nada cuando el partido llegó sin eventos', () => {
     const p = partido({ aldosiviDeLocal: true, golesAldosivi: 2, golesRival: 1 })
     expect(golesResumidos(p, 5)).toEqual({ lineas: [], restantes: 0 })
+  })
+})
+
+describe('mensajeSinEventos', () => {
+  /** DEF-01: la fecha 6 mostraba 2-3 y abajo "Sin goles ni tarjetas cargadas". */
+  it('con resultado y sin eventos no dice "sin goles": dice que falta el detalle', () => {
+    const mensaje = mensajeSinEventos({ estado: 'finalizado', goles_local: 2, goles_visitante: 3 }, false)
+    expect(mensaje).toBe('El detalle de este partido (goles, tarjetas y cambios) todavía no está cargado.')
+    expect(mensaje).not.toContain('Sin goles')
+  })
+
+  it('basta un gol de un solo lado', () => {
+    expect(mensajeSinEventos({ estado: 'finalizado', goles_local: 6, goles_visitante: 0 }, false)).toContain(
+      'todavía no está cargado',
+    )
+  })
+
+  it('un 0-0 sin eventos conserva el texto de siempre, que no contradice al marcador', () => {
+    expect(mensajeSinEventos({ estado: 'finalizado', goles_local: 0, goles_visitante: 0 }, false)).toBe(
+      'Sin goles ni tarjetas cargadas en este partido.',
+    )
+  })
+
+  it('sin resultado y sin eventos tampoco cambia', () => {
+    expect(mensajeSinEventos({ estado: 'finalizado', goles_local: null, goles_visitante: null }, false)).toBe(
+      'Sin goles ni tarjetas cargadas en este partido.',
+    )
+  })
+
+  it('un partido programado sigue diciendo que no se jugó', () => {
+    expect(mensajeSinEventos({ estado: 'programado', goles_local: null, goles_visitante: null }, false)).toBe(
+      'El partido todavía no se jugó.',
+    )
+  })
+
+  it('con eventos no hay mensaje: se dibuja la línea de tiempo', () => {
+    expect(mensajeSinEventos({ estado: 'finalizado', goles_local: 2, goles_visitante: 3 }, true)).toBeNull()
   })
 })

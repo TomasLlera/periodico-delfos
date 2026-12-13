@@ -1,5 +1,5 @@
 import { EventoPlanilla } from '@/components/partido/EventoPlanilla'
-import { agruparPorMinuto, ladosDelPartido } from '@/lib/partido'
+import { agruparPorMinuto, ladosDelPartido, mensajeSinEventos } from '@/lib/partido'
 import type { PartidoCompleto } from '@/types'
 
 interface Props {
@@ -34,14 +34,10 @@ interface Props {
 export function LineaDeTiempo({ partido }: Props) {
   const grupos = agruparPorMinuto(partido)
 
-  if (grupos.length === 0) {
-    return (
-      <p className="py-6 text-center font-display text-sm text-text-muted">
-        {partido.estado === 'programado'
-          ? 'El partido todavía no se jugó.'
-          : 'Sin goles ni tarjetas cargadas en este partido.'}
-      </p>
-    )
+  const mensaje = mensajeSinEventos(partido, grupos.length > 0)
+
+  if (mensaje) {
+    return <p className="py-6 text-center font-display text-sm text-text-muted">{mensaje}</p>
   }
 
   const lados = ladosDelPartido(partido)

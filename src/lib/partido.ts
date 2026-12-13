@@ -463,3 +463,30 @@ export function golesResumidos(
 
   return { lineas, restantes: Math.max(0, goles.length - lineas.length) }
 }
+
+/**
+ * Lo que dice la línea de tiempo cuando no tiene nada que dibujar, o `null`
+ * si tiene eventos y no hace falta ningún texto.
+ *
+ * **Un partido con goles no puede decir "sin goles" (DEF-01).** Antes, todo
+ * partido no programado y sin eventos decía "Sin goles ni tarjetas cargadas",
+ * y la fecha 6 mostraba un 2-3 con ese texto abajo: el resultado se carga en
+ * el partido y los eventos en la planilla, y que falte lo segundo no dice nada
+ * de lo primero. Ahí el texto pasa a decir lo que de verdad pasa: el detalle
+ * no está cargado. Y no se inventa nada para llenarlo (regla 2).
+ *
+ * Un 0-0 sin eventos conserva el texto de antes porque no contradice al
+ * marcador. Un partido programado, tampoco cambia.
+ */
+export function mensajeSinEventos(
+  partido: Pick<PartidoCompleto, 'estado' | 'goles_local' | 'goles_visitante'>,
+  hayEventos: boolean,
+): string | null {
+  if (hayEventos) return null
+  if (partido.estado === 'programado') return 'El partido todavía no se jugó.'
+
+  const goles = (partido.goles_local ?? 0) + (partido.goles_visitante ?? 0)
+  if (goles > 0) return 'El detalle de este partido (goles, tarjetas y cambios) todavía no está cargado.'
+
+  return 'Sin goles ni tarjetas cargadas en este partido.'
+}
