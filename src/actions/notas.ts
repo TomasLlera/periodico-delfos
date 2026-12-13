@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { z } from 'zod'
 import { esErrorDeRed } from '@/lib/api/errores'
 import { inngest, notaPublicada } from '@/lib/inngest/client'
 import {
@@ -129,6 +130,73 @@ function revalidarRutasPublicas(slug: string): void {
   revalidatePath(`/nota/${slug}`)
 }
 
+type Supabase = Awaited<ReturnType<typeof createClient>>
+
+/** El id viene del navegador: se valida como cualquier otro dato del request. */
+function esIdDeNota(id: unknown): boolean {
+  return z.uuid().safeParse(id).success
+}
+
+/**
+ * Escribe la nota con el id que trae, exista o no (DEF-16, issue #17).
+ *
+ * **El id de una nota nueva lo reserva el editor al abrirse, no la base al
+ * insertar.** Es lo que vuelve idempotente el primer envío: si la nota se
+ * escribió pero la respuesta se perdió en un corte de señal, el reintento la
+ * encuentra y la actualiza. Con el id de la base, el reintento insertaba otra;
+ * y si en el medio se había tocado el título —que mueve el slug—, quedaban dos
+ * notas y dos posteos a las redes.
+ *
+ * Primero `update` y después `insert`: editar es lo frecuente y así cuesta una
+ * sola consulta. El segundo `update` cubre la carrera de dos primeros envíos a
+ * la vez: el que pierde el `insert` choca contra la clave primaria.
+ *
+ * No es un `upsert` porque pisaría `autor_id` al editar, y la firma se pone al
+ * crear y no se vuelve a tocar.
+ */
+async function escribirNota(
+  supabase: Supabase,
+  id: string,
+  fila: ReturnType<typeof filaDesde> & Record<string, unknown>,
+  autorId: string,
+) {
+  const actualizar = () =>
+    supabase.from('notas').update(fila).eq('id', id).select('id, slug').maybeSingle()
+
+  const actualizada = await actualizar()
+  if (actualizada.error || actualizada.data) return actualizada
+
+  const creada = await supabase
+    .from('notas')
+    .insert({ ...fila, id, autor_id: autorId })
+    .select('id, slug')
+    .single()
+
+  return esChoqueDeId(creada.error) ? actualizar() : creada
+}
+
+/** El 23505 de la clave primaria, no el del slug. */
+function esChoqueDeId(error: { code?: string; message?: string } | null): boolean {
+  return error?.code === '23505' && (error.message ?? '').includes('notas_pkey')
+}
+
+/** Inserta si no hay id; si lo hay, escribe de forma idempotente. */
+function crearOEscribir(
+  supabase: Supabase,
+  id: string | null,
+  fila: ReturnType<typeof filaDesde> & Record<string, unknown>,
+  autorId: string,
+) {
+  return id
+    ? escribirNota(supabase, id, fila, autorId)
+    : supabase.from('notas').insert({ ...fila, autor_id: autorId }).select('id, slug').single()
+}
+
+const ID_INVALIDO: ResultadoNota = {
+  error: 'La nota no tiene un id válido',
+  codigo: 'datos_invalidos',
+}
+
 /**
  * Guarda sin publicar.
  *
@@ -254,6 +322,7 @@ export async function publicarNota(
 ): Promise<ResultadoNota> {
   const autor = await getAutorDeLaSesion()
   if (!autor) return { error: 'Se cerró la sesión. Entrá de nuevo.', codigo: 'sin_sesion' }
+  if (id !== null && !esIdDeNota(id)) return ID_INVALIDO
 
   const parseo = esquemaNota.safeParse(datos)
   if (!parseo.success) {
@@ -304,17 +373,14 @@ export async function publicarNota(
     publicada_en: new Date(sello).toISOString(),
   }
 
-  const { data, error } = id
-    ? await supabase.from('notas').update(fila).eq('id', id).select('id, slug').single()
-    : await supabase
-        .from('notas')
-        .insert({ ...fila, autor_id: firmaDe(autor) })
-        .select('id, slug')
-        .single()
+  // Con el id que reservó el editor: reintentar después de un corte no crea
+  // otra nota. Ver `escribirNota()`.
+  const { data, error } = await crearOEscribir(supabase, id, fila, firmaDe(autor))
 
   // La base sin responder no es "no se pudo publicar": es "ahora no se puede",
   // y la ruta lo traduce a 503 y no a 500.
   if (error) return fallaDe(error, 'No se pudo publicar')
+  if (!data) return fallaDe({ code: null }, 'No se pudo publicar')
 
   revalidarRutasPublicas(data.slug)
 
@@ -430,6 +496,7 @@ export async function programarNota(
 ): Promise<ResultadoNota> {
   const autor = await getAutorDeLaSesion()
   if (!autor) return { error: 'Se cerró la sesión. Entrá de nuevo.' }
+  if (id !== null && !esIdDeNota(id)) return ID_INVALIDO
 
   const parseo = esquemaNota.safeParse(datos)
   if (!parseo.success) {
@@ -453,17 +520,11 @@ export async function programarNota(
     publicar_en: publicarEn,
   }
 
-  const { data, error } = id
-    ? await supabase.from('notas').update(fila).eq('id', id).select('id, slug').single()
-    : await supabase
-        .from('notas')
-        .insert({ ...fila, autor_id: firmaDe(autor) })
-        .select('id, slug')
-        .single()
+  const { data, error } = await crearOEscribir(supabase, id, fila, firmaDe(autor))
 
-  if (error) {
+  if (error || !data) {
     return {
-      error: error.code === '23505' ? 'Ya existe una nota con ese slug' : 'No se pudo programar',
+      error: error?.code === '23505' ? 'Ya existe una nota con ese slug' : 'No se pudo programar',
     }
   }
 

@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { subirImagen } from '@/actions/imagenes'
 import { programarNota } from '@/actions/notas'
 import { crearNotaPorApi, editarNotaPorApi, publicarNotaPorApi } from '@/lib/api/notas-cliente'
+import { enviarSinPerder } from '@/lib/envio-nota'
 import { chequearImagen } from '@/lib/imagen'
 import { entradaDesdeNota, esquemaNota, slugDesdeTitulo, type EntradaNota } from '@/lib/nota'
 import { esSobrePublicada, notaDePrevisualizacion } from '@/lib/vista-previa'
@@ -34,6 +35,12 @@ import type { Autor, NotaConRelaciones, PartidoConEquipos, Temporada } from '@/t
 interface Props {
   /** La nota guardada, si se está editando. `null` al crear. */
   nota: NotaConRelaciones | null
+  /**
+   * El id que la nota nueva va a tener, reservado al abrir el editor. Es lo que
+   * permite reintentar el primer envío después de un corte sin crear dos notas
+   * (DEF-16). Al editar no hace falta: manda el de `nota`.
+   */
+  idReservado?: string
   temporadas: readonly Temporada[]
   partidos: readonly PartidoConEquipos[]
   /** Las publicadas, para el botón de anclar del editor. */
@@ -42,7 +49,7 @@ interface Props {
   autor: Autor
 }
 
-export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }: Props) {
+export function FormularioNota({ nota, idReservado, temporadas, partidos, enlazables, autor }: Props) {
   const router = useRouter()
   const [entrada, setEntrada] = useState<EntradaNota>(() => entradaDesdeNota(nota))
   const [errores, setErrores] = useState<Record<string, string>>({})
@@ -58,6 +65,7 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
   const [previa, setPrevia] = useState(false)
 
   const esNueva = nota === null
+  const id = nota?.id ?? idReservado ?? null
 
   // El `blob:` se libera al cambiar de archivo y al desmontar. Sin esto, cada
   // foto probada queda retenida hasta que se recarga la página.
@@ -167,12 +175,17 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
     if (!validar()) return
 
     empezar(async () => {
-      const lista = await conImagenSubida()
-      if (!lista) return
-
       // Crear es 201 y editar es 200: dos códigos porque son dos hechos. Lo
-      // decide que la nota tenga id, que es lo mismo que decide `esNueva`.
-      const r = nota?.id ? await editarNotaPorApi(lista, nota.id) : await crearNotaPorApi(lista)
+      // decide que la nota ya exista, que es lo mismo que decide `esNueva`.
+      // Crear manda el id reservado: un reintento tras un corte no duplica.
+      const r = await enviarSinPerder('guardar', async () => {
+        const lista = await conImagenSubida()
+        if (!lista) return null
+        return nota?.id
+          ? editarNotaPorApi(lista, nota.id)
+          : crearNotaPorApi(lista, idReservado)
+      })
+      if (!r) return
 
       if (r.error) {
         setAviso(r.error)
@@ -211,13 +224,17 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
    */
   function alProgramar(publicarEn: string) {
     empezar(async () => {
-      const lista = await conImagenSubida()
-      if (!lista) {
+      // `programarNota` es un Server Action: sin red tira, y sin
+      // `enviarSinPerder` eso era la pantalla de error y la nota perdida.
+      const r = await enviarSinPerder('programar', async () => {
+        const lista = await conImagenSubida()
+        return lista ? programarNota(lista, id, publicarEn) : null
+      })
+      if (!r) {
         setPrevia(false)
         return
       }
 
-      const r = await programarNota(lista, nota?.id ?? null, publicarEn)
       if (r.error) {
         setPrevia(false)
         setAviso([r.error, ...(r.motivos ?? [])].join(' · '))
@@ -233,18 +250,23 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
    */
   function alPublicar(publicadaEn: string | null = null) {
     empezar(async () => {
-      const lista = await conImagenSubida()
-      if (!lista) {
-        setPrevia(false)
-        return
-      }
-
       // **Publicar va por `POST /api/publicaciones`, que devuelve 201.** Antes
       // iba por el Server Action y eso era un 200 tanto si la nota salía como
       // si le faltaba la bajada. Publicar hace existir `/nota/<slug>`, que
       // hasta ese momento devolvía 404: lo que ocurre es una creación, y el
       // código lo dice.
-      const r = await publicarNotaPorApi(lista, nota?.id ?? null, publicadaEn)
+      //
+      // Sin red, lo escrito queda en el formulario y el aviso dice que se puede
+      // volver a publicar: con el mismo id, el servidor no crea otra nota.
+      const r = await enviarSinPerder('publicar', async () => {
+        const lista = await conImagenSubida()
+        return lista ? publicarNotaPorApi(lista, id, publicadaEn) : null
+      })
+      if (!r) {
+        setPrevia(false)
+        return
+      }
+
       if (r.error) {
         setPrevia(false)
         setAviso(r.error)

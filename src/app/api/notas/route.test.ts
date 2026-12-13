@@ -35,6 +35,16 @@ vi.mock('@/lib/supabase/queries/notas', () => ({
   },
 }))
 
+let resultadoGuardar: { id?: string; slug?: string; error?: string; codigo?: string } = {}
+const guardarNota = vi.fn()
+
+vi.mock('@/actions/notas', () => ({
+  guardarNota: async (datos: unknown, id: string) => {
+    guardarNota(datos, id)
+    return resultadoGuardar
+  },
+}))
+
 vi.mock('@/lib/supabase/queries/autores', () => ({
   getAutorDeLaSesion: async () => {
     if (excepcionSesion) throw excepcionSesion
@@ -93,6 +103,8 @@ beforeEach(() => {
   excepcionInsert = null
   excepcionSesion = null
   insertarNota.mockClear()
+  guardarNota.mockClear()
+  resultadoGuardar = {}
   respuestaInsert = { data: { id: 'n-1', slug: NOTA_VALIDA.slug, estado: 'borrador' }, error: null }
   usuario = { id: 'u-1' }
   autor = { id: 'a-1', firma_como: null }
@@ -223,5 +235,55 @@ describe('POST /api/notas', () => {
     excepcionSesion = new Error('fetch failed')
 
     expect((await crear(NOTA_VALIDA)).status).toBe(503)
+  })
+
+  /**
+   * DEF-16 (issue #17). El editor reserva el id de la nota nueva y lo manda
+   * acá; si la red se come la respuesta, el reintento llega con el mismo id.
+   */
+  describe('con el id que reservó el editor', () => {
+    const ID = '6f1c2d3e-4b5a-4c6d-8e7f-901234567890'
+
+    it('inserta con ese id', async () => {
+      respuestaInsert = { data: { id: ID, slug: NOTA_VALIDA.slug, estado: 'borrador' }, error: null }
+
+      const r = await crear({ ...NOTA_VALIDA, id: ID })
+
+      expect(r.status).toBe(201)
+      expect(insertarNota).toHaveBeenCalledWith(expect.objectContaining({ id: ID }))
+    })
+
+    it('el reintento de una creación que sí llegó actualiza esa nota y contesta el mismo 201', async () => {
+      respuestaInsert = {
+        data: null,
+        error: { code: '23505', message: 'duplicate key value violates unique constraint "notas_pkey"' },
+      }
+      resultadoGuardar = { id: ID, slug: 'titulo-retocado' }
+
+      const r = await crear({ ...NOTA_VALIDA, id: ID, titulo: 'Título retocado' })
+
+      expect(r.status).toBe(201)
+      expect(await r.json()).toEqual({ id: ID, slug: 'titulo-retocado' })
+      expect(guardarNota).toHaveBeenCalledWith(expect.objectContaining({ titulo: 'Título retocado' }), ID)
+    })
+
+    it('el slug repetido sigue siendo 409: sólo el choque de id es un reintento', async () => {
+      respuestaInsert = {
+        data: null,
+        error: { code: '23505', message: 'duplicate key value violates unique constraint "notas_slug_key"' },
+      }
+
+      const r = await crear({ ...NOTA_VALIDA, id: ID })
+
+      expect(r.status).toBe(409)
+      expect(guardarNota).not.toHaveBeenCalled()
+    })
+
+    it('400 si el id no es un UUID', async () => {
+      const r = await crear({ ...NOTA_VALIDA, id: 'no-es-un-uuid' })
+
+      expect(r.status).toBe(400)
+      expect(insertarNota).not.toHaveBeenCalled()
+    })
   })
 })
