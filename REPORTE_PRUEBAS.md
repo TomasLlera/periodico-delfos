@@ -200,6 +200,7 @@ en Vercel, sin tocar el repositorio—.
 | R-03 | Sin celular real ni Safari, los defectos propios de iOS no se ven. Ya pasó: el zoom del buscador y la hoja de compartir | Alta | Medio | Una pasada manual en un iPhone, documentada |
 | R-04 | Defectos silenciosos: un error que sale como 200 no lo ve ni el test ni el monitoreo. **Ya ocurrió** (DEF-02 ocultando DEF-03) | Media | **Alto** | Pruebas que afirmen sobre el código de estado y no sobre el HTML (hecho: `e2e/estados.spec.ts`) |
 | R-05 | Migraciones aplicadas a la base sin actualizar el código. **Ya ocurrió** (0020 → DEF-03) | Media | **Alto** | Que ninguna migración se aplique sin su cambio de código en el mismo commit |
+| R-07 | Regresión en `publicarNota` sin que nada la detecte: estaba en 0 % de cobertura y ya tuvo tres bugs (`30439ef` la firma, `b1eb205` la fecha, dos veces) | Media | **Alto** | **Mitigado (13/12/2026), en revisión:** `src/actions/notas.test.ts`, 18 casos con la sesión, la base, la revalidación e Inngest simulados. `publicarNota` queda cubierta entera (26/26 sentencias); `notas.ts`, de 0/90 a 41/90 líneas |
 
 ---
 
