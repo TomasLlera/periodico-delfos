@@ -117,9 +117,10 @@ export default async function PaginaPartido({
       <Header />
 
       <main className="mx-auto max-w-[1200px] px-4 py-10">
-        {/* El `<h1>` lo pone la planilla en su variante completa, con el
-            marcador adentro: duplicarlo acá dejaría dos h1 en la página. */}
-        <PlanillaPartido partido={partido} variante="completa" nivelTitulo={2} />
+        {/* El `<h1>` lo pone la planilla, con el marcador adentro: duplicarlo
+            acá dejaría dos h1 en la página. Estuvo en `nivelTitulo={2}` y la
+            ficha no tenía ningún h1 (DEF-18); lo cuida `e2e/titulos.spec.ts`. */}
+        <PlanillaPartido partido={partido} variante="completa" nivelTitulo={1} />
 
         {tabla.filas.length > 0 && (
           <section aria-labelledby="tabla-a-la-fecha" className="mt-12">

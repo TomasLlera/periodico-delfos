@@ -7,7 +7,7 @@ interface Props {
   /** Una sola línea de apellidos, para la planilla embebida en la crónica. */
   denso?: boolean
   /** Un nivel por debajo del título de la planilla que las contiene. */
-  nivelTitulo?: 3 | 4 | 5
+  nivelTitulo?: 2 | 3 | 4 | 5
 }
 
 /**
@@ -17,7 +17,7 @@ interface Props {
 export function FormacionesPartido({ partido, denso = false, nivelTitulo = 3 }: Props) {
   const once = titulares(partido)
   const banco = suplentes(partido)
-  const Titulo = `h${nivelTitulo}` as 'h3' | 'h4' | 'h5'
+  const Titulo = `h${nivelTitulo}` as 'h2' | 'h3' | 'h4' | 'h5'
 
   if (once.length === 0 && banco.length === 0) {
     if (denso) return null
@@ -52,7 +52,7 @@ function Bloque({
 }: {
   titulo: string
   filas: FormacionConJugadora[]
-  Titulo: 'h3' | 'h4' | 'h5'
+  Titulo: 'h2' | 'h3' | 'h4' | 'h5'
 }) {
   if (filas.length === 0) return null
   return (
