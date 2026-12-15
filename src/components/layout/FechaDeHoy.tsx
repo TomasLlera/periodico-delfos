@@ -1,8 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { format } from 'date-fns'
-import { es } from 'date-fns/locale'
+import { fechaDeHoy } from '@/lib/formato'
 
 /**
  * La fecha del día en la cabecera, como la de un diario impreso.
@@ -23,11 +22,8 @@ export function FechaDeHoy() {
   const [hoy, setHoy] = useState<{ texto: string; iso: string } | null>(null)
 
   useEffect(() => {
-    const ahora = new Date()
-    setHoy({
-      texto: format(ahora, "EEEE d 'de' MMMM 'de' yyyy", { locale: es }),
-      iso: format(ahora, 'yyyy-MM-dd'),
-    })
+    // En hora argentina y no en la del navegador (DEF-20).
+    setHoy(fechaDeHoy(new Date()))
   }, [])
 
   return (

@@ -21,6 +21,7 @@
  * hace `/buscar`.
  */
 
+import { anioEnArgentina } from '@/lib/formato'
 import { CATEGORIAS } from '@/lib/nota'
 import type { Categoria, EstadoNota, NotaResumen } from '@/types'
 
@@ -107,7 +108,9 @@ export function anioDeNota(
       ? nota.publicar_en
       : (nota.publicada_en ?? nota.created_at)
 
-  return new Date(iso).getFullYear()
+  // En hora argentina, como la fila: con `getFullYear()` una nota del 31/12 a
+  // las 22:00 contaba como del año siguiente en Vercel, que corre en UTC.
+  return anioEnArgentina(iso)
 }
 
 /**

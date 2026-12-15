@@ -7,6 +7,7 @@
  * suman las filas que ya vienen calculadas.
  */
 
+import { fechaDeHoy } from '@/lib/formato'
 import type { EstadisticasJugadora, GolDeJugadora } from '@/types'
 
 /**
@@ -24,11 +25,16 @@ export function edad(fechaNacimiento: string | null, hoy: Date): number | null {
   const nacimiento = new Date(fechaNacimiento)
   if (Number.isNaN(nacimiento.getTime())) return null
 
-  let anios = hoy.getUTCFullYear() - nacimiento.getUTCFullYear()
+  // La fecha de nacimiento es un día sin hora ('2000-03-15') y se lee en UTC;
+  // hoy, en cambio, es el día de Argentina. Con hoy también en UTC la edad
+  // cambiaba tres horas antes del cumpleaños (DEF-20).
+  const [hoyAnio, hoyMes, hoyDia] = fechaDeHoy(hoy).iso.split('-').map(Number)
+
+  let anios = hoyAnio - nacimiento.getUTCFullYear()
 
   // Todavía no cumplió este año: el mes, o el día dentro del mismo mes.
-  const mes = hoy.getUTCMonth() - nacimiento.getUTCMonth()
-  if (mes < 0 || (mes === 0 && hoy.getUTCDate() < nacimiento.getUTCDate())) anios -= 1
+  const mes = hoyMes - 1 - nacimiento.getUTCMonth()
+  if (mes < 0 || (mes === 0 && hoyDia < nacimiento.getUTCDate())) anios -= 1
 
   return anios >= 0 && anios < 120 ? anios : null
 }
