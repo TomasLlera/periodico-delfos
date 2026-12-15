@@ -133,7 +133,8 @@ export default defineConfig({
       ? [
           {
             name: 'panel',
-            testMatch: /admin.spec.ts/,
+            // `admin.sin-senal.spec.ts` (DEF-16) usa la misma sesión.
+            testMatch: /admin(\.sin-senal)?\.spec\.ts/,
             dependencies: ['entrar'],
             use: {
               ...devices['Desktop Edge'],
