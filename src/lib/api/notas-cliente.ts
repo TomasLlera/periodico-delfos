@@ -26,6 +26,12 @@ export interface ResultadoApiNota {
   id?: string
   slug?: string
   error?: string
+  /**
+   * El pedido no tuvo respuesta: se cortó la red a la ida o a la vuelta. No es
+   * lo mismo que un error del servidor, porque **no se sabe si llegó**, y el
+   * formulario lo dice distinto (ver `envio-nota.ts`).
+   */
+  sinRed?: true
 }
 
 /** Manda el pedido y exige el código exacto que el contrato promete. */
@@ -47,7 +53,7 @@ async function pedir(
   } catch {
     // Si se corta la red no hay código: el fetch tira. Decirlo con sus palabras
     // evita que parezca que los datos estaban mal.
-    return { error: 'No pudimos conectarnos. Revisá tu conexión y probá de nuevo.' }
+    return { error: 'No pudimos conectarnos. Revisá tu conexión y probá de nuevo.', sinRed: true }
   }
 
   const leido: unknown = await respuesta.json().catch(() => null)
@@ -60,9 +66,14 @@ async function pedir(
   return { id: textoDe(leido, 'id'), slug: textoDe(leido, 'slug') }
 }
 
-/** `POST /api/notas` → 201. La nota nace como borrador: esto no publica. */
-export function crearNotaPorApi(entrada: EntradaNota): Promise<ResultadoApiNota> {
-  return pedir('/api/notas', 'POST', entrada, 201, 'No se pudo guardar')
+/**
+ * `POST /api/notas` → 201. La nota nace como borrador: esto no publica.
+ *
+ * Con el `id` que reservó el editor: si se corta la red y se reintenta, el
+ * servidor reconoce la nota que ya creó en vez de crear otra (DEF-16).
+ */
+export function crearNotaPorApi(entrada: EntradaNota, id?: string): Promise<ResultadoApiNota> {
+  return pedir('/api/notas', 'POST', id ? { ...entrada, id } : entrada, 201, 'No se pudo guardar')
 }
 
 /** `PUT /api/notas/<id>` → 200. Editar no crea nada. */

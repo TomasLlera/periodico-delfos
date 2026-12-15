@@ -422,7 +422,7 @@ const CAMPOS_CREADA = 'id, titulo, slug, categoria, estado, autor_id, created_at
  * las tres redes, y eso no puede pasar por un POST sin confirmación.
  */
 export async function insertarNota(
-  fila: ReturnType<typeof filaDesde> & { autor_id: string; estado: 'borrador' },
+  fila: ReturnType<typeof filaDesde> & { autor_id: string; estado: 'borrador'; id?: string },
 ) {
   const supabase = await createClient()
   return supabase.from('notas').insert(fila).select(CAMPOS_CREADA).single()
