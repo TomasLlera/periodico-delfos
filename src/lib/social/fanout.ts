@@ -12,7 +12,8 @@
  * tanto quedó publicado dos veces.
  */
 
-import type { EstadoPosteo, Red, SocialPost } from '@/types'
+import { esDeArchivo } from '@/lib/nota'
+import type { EstadoNota, EstadoPosteo, Red, SocialPost } from '@/types'
 
 /** Las tres, en el orden en que se intentan. */
 export const REDES: readonly Red[] = ['facebook', 'instagram', 'x']
@@ -140,4 +141,49 @@ export function agotada(plan: PlanDeRed, forzado = false): boolean {
   // que alguien lo intente después de arreglar la credencial.
   if (forzado) return false
   return plan.intentosPrevios >= INTENTOS_MAXIMOS
+}
+
+const ESTADO_LEIBLE: Record<Exclude<EstadoNota, 'publicada'>, string> = {
+  archivada: 'archivada',
+  borrador: 'en borrador',
+  programada: 'programada',
+}
+
+/**
+ * Por qué una nota **no** se postea, o `null` si se puede postear.
+ *
+ * Lo decide la función de Inngest con la nota recién leída, y no
+ * `publicarNota()` al disparar el evento (DEF-21): el evento también lo emite
+ * el botón "Reintentar" del panel, forzado, mucho después de publicar. Para
+ * entonces la nota pudo haberse archivado, vuelto a borrador o refechado.
+ *
+ * **"De archivo" se mide contra el primer posteo, no contra hoy.**
+ * `publicarNota()` usa `esDeArchivo(fecha, ahora)` en el momento de
+ * publicar. Acá "ahora" sería el reintento, y una nota publicada hace tres días
+ * cuyo Instagram falló quedaría bloqueada para siempre. El equivalente es el
+ * `created_at` más viejo de sus filas en `social_posts` —cuándo se intentó
+ * postear por primera vez—; si no tiene ninguna, el momento del evento. Una
+ * nota que salió hoy y después se refechó a 2023 queda más de un día antes de
+ * su primer posteo: es archivo.
+ *
+ * Determinista a propósito, sin reloj: Inngest vuelve a correr el handler en
+ * cada reintento de paso, y una decisión que cambia entre corridas no sirve.
+ */
+export function motivoParaNoPostear(
+  nota: { estado: EstadoNota; publicada_en: string | null },
+  registros: readonly Pick<SocialPost, 'created_at'>[],
+  momentoDelEvento: number | undefined,
+): string | null {
+  if (nota.estado !== 'publicada') return `No se posteó: la nota está ${ESTADO_LEIBLE[nota.estado]}.`
+
+  const fechas = registros
+    .map((r) => new Date(r.created_at).getTime())
+    .filter((t) => !Number.isNaN(t))
+  const referencia = fechas.length > 0 ? Math.min(...fechas) : momentoDelEvento
+
+  if (nota.publicada_en && referencia !== undefined && esDeArchivo(nota.publicada_en, new Date(referencia))) {
+    return 'No se posteó: la nota es de archivo (está fechada más de un día antes de su primer posteo). Las notas de archivo no se anuncian en las redes.'
+  }
+
+  return null
 }
