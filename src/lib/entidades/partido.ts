@@ -23,6 +23,7 @@ import {
   textoOpcional,
   textoRequerido,
 } from '@/lib/entidades/campos'
+import type { Marcador } from '@/lib/planilla'
 import type { EstadoPartido, PartidoConEquipos } from '@/types'
 
 const ESTADOS = [
@@ -158,10 +159,20 @@ export function entradaDesdePartido(
  * bloquearlos sería inventar una regla que la base no tiene. Pero los dos son,
  * casi siempre, un equipo elegido mal en el `<select>` o un estado que quedó
  * sin cambiar.
+ *
+ * `golesCargados` es lo que suman los goles de la planilla
+ * (`golesPorEquipo()`), o `null` en un partido que todavía no existe. Si no
+ * coincide con el resultado escrito, avisa (DEF-01, #11): la fecha 6 quedó
+ * guardada 2–3 sin un solo gol en la planilla y la ficha pública lo mostró
+ * como "sin goles". No bloquea, por lo mismo que la planilla tampoco: puede
+ * faltar un gol o estar mal el resultado, y eso lo sabe quien vio el partido.
+ * `esquemaPartido` no cambia, así que cliente y servidor siguen validando
+ * con el mismo esquema.
  */
 export function avisosDePartido(
   entrada: Pick<EntradaPartido, 'equipo_local_id' | 'equipo_visitante_id' | 'estado' | 'goles_local' | 'goles_visitante'>,
   equipos: readonly { id: string; es_aldosivi: boolean }[],
+  golesCargados: Marcador | null = null,
 ): string[] {
   const avisos: string[] = []
 
@@ -179,6 +190,18 @@ export function avisosDePartido(
   const hayGoles = entrada.goles_local !== null || entrada.goles_visitante !== null
   if (entrada.estado === 'programado' && hayGoles) {
     avisos.push('El partido está como programado y ya tiene goles cargados.')
+  }
+
+  if (
+    golesCargados &&
+    entrada.goles_local !== null &&
+    entrada.goles_visitante !== null &&
+    (golesCargados.local !== entrada.goles_local ||
+      golesCargados.visitante !== entrada.goles_visitante)
+  ) {
+    avisos.push(
+      `El resultado dice ${entrada.goles_local}–${entrada.goles_visitante}, pero en la planilla hay ${golesCargados.local}–${golesCargados.visitante} en goles cargados. Se puede guardar igual: revisá si falta cargar goles o si el resultado está mal.`,
+    )
   }
 
   return avisos

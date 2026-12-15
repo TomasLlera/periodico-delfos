@@ -1,5 +1,5 @@
 import { EventoPlanilla } from '@/components/partido/EventoPlanilla'
-import { agruparPorMinuto, ladosDelPartido } from '@/lib/partido'
+import { agruparPorMinuto, ladosDelPartido, mensajeDeLineaDeTiempo } from '@/lib/partido'
 import type { PartidoCompleto } from '@/types'
 
 interface Props {
@@ -34,20 +34,24 @@ interface Props {
 export function LineaDeTiempo({ partido }: Props) {
   const grupos = agruparPorMinuto(partido)
 
+  // Qué decir lo decide `mensajeDeLineaDeTiempo()`, que mira el resultado y
+  // no sólo si hay eventos (DEF-01): un 2–3 sin goles cargados no puede decir
+  // "sin goles".
+  const mensaje = mensajeDeLineaDeTiempo(partido)
+
   if (grupos.length === 0) {
-    return (
-      <p className="py-6 text-center font-display text-sm text-text-muted">
-        {partido.estado === 'programado'
-          ? 'El partido todavía no se jugó.'
-          : 'Sin goles ni tarjetas cargadas en este partido.'}
-      </p>
-    )
+    return <p className="py-6 text-center font-display text-sm text-text-muted">{mensaje}</p>
   }
 
   const lados = ladosDelPartido(partido)
 
   return (
     <div className="font-display">
+      {/* Hay tarjetas o cambios, pero faltan goles del resultado. */}
+      {mensaje && (
+        <p className="mb-2 text-center text-sm text-text-muted">{mensaje}</p>
+      )}
+
       {/* Arriba y abajo del eje hay dos equipos y nada que lo diga: en vertical
           lo resolvía la cabecera con los escudos a izquierda y derecha. Va
           `aria-hidden` porque cada frase del `sr-only` ya nombra al equipo. */}

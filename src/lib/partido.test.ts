@@ -7,6 +7,7 @@ import {
   ladoDelEvento,
   ladosDelPartido,
   golesResumidos,
+  mensajeDeLineaDeTiempo,
   resumenGoles,
   suplentes,
   titulares,
@@ -464,5 +465,76 @@ describe('golesResumidos', () => {
   it('no dibuja nada cuando el partido llegó sin eventos', () => {
     const p = partido({ aldosiviDeLocal: true, golesAldosivi: 2, golesRival: 1 })
     expect(golesResumidos(p, 5)).toEqual({ lineas: [], restantes: 0 })
+  })
+})
+
+/**
+ * DEF-01 (#11): la fecha 6 mostraba 2–3 y abajo "Sin goles ni tarjetas
+ * cargadas". El resultado se carga en la ficha y los goles en la planilla, y la
+ * ficha pública decidía el texto mirando sólo si había eventos.
+ */
+describe('mensajeDeLineaDeTiempo', () => {
+  const GOL_ALDOSIVI: EventoParcial = { minuto: 10, tipo: 'gol', equipo: ALDOSIVI, jugadora: CORTADI }
+  const GOL_RIVAL: EventoParcial = { minuto: 20, tipo: 'gol', equipo: RIVAL, nombre: 'Pérez' }
+
+  it('0–0 sin eventos: "Sin goles ni tarjetas cargadas"', () => {
+    const p = partido({ aldosiviDeLocal: true, golesAldosivi: 0, golesRival: 0 })
+    expect(mensajeDeLineaDeTiempo(p)).toBe('Sin goles ni tarjetas cargadas en este partido.')
+  })
+
+  it('2–3 sin eventos: "Detalle de goles no cargado", nunca "sin goles"', () => {
+    const p = partido({ aldosiviDeLocal: true, golesAldosivi: 2, golesRival: 3 })
+    expect(mensajeDeLineaDeTiempo(p)).toBe('Detalle de goles no cargado.')
+  })
+
+  it('2–3 con los cinco goles cargados: ningún mensaje, se dibuja la línea de tiempo', () => {
+    const p = partido({
+      aldosiviDeLocal: true,
+      golesAldosivi: 2,
+      golesRival: 3,
+      eventos: [GOL_ALDOSIVI, GOL_ALDOSIVI, GOL_RIVAL, GOL_RIVAL, GOL_RIVAL],
+    })
+    expect(mensajeDeLineaDeTiempo(p)).toBeNull()
+  })
+
+  it('partido sin jugar: "El partido todavía no se jugó"', () => {
+    const p = { ...partido({ aldosiviDeLocal: true, golesAldosivi: null, golesRival: null }), estado: 'programado' as const }
+    expect(mensajeDeLineaDeTiempo(p)).toBe('El partido todavía no se jugó.')
+  })
+
+  it('2–3 con sólo una tarjeta cargada: sigue faltando el detalle de goles', () => {
+    const p = partido({
+      aldosiviDeLocal: true,
+      golesAldosivi: 2,
+      golesRival: 3,
+      eventos: [{ minuto: 30, tipo: 'amarilla', equipo: ALDOSIVI, jugadora: LAREA }],
+    })
+    expect(mensajeDeLineaDeTiempo(p)).toBe('Detalle de goles no cargado.')
+  })
+
+  it('2–3 con goles cargados a medias: "Detalle de goles no cargado"', () => {
+    const p = partido({ aldosiviDeLocal: false, golesAldosivi: 2, golesRival: 3, eventos: [GOL_ALDOSIVI, GOL_RIVAL] })
+    expect(mensajeDeLineaDeTiempo(p)).toBe('Detalle de goles no cargado.')
+  })
+
+  it('un gol en contra cuenta para el otro equipo', () => {
+    // Aldosivi gana 1–0 con un gol en contra de una jugadora rival.
+    const p = partido({
+      aldosiviDeLocal: true,
+      golesAldosivi: 1,
+      golesRival: 0,
+      eventos: [{ minuto: 5, tipo: 'gol_en_contra', equipo: RIVAL, nombre: 'Gómez' }],
+    })
+    expect(mensajeDeLineaDeTiempo(p)).toBeNull()
+  })
+
+  it('0–0 con tarjetas: ningún mensaje, se dibujan las tarjetas', () => {
+    const p = partido({
+      aldosiviDeLocal: true,
+      golesAldosivi: 0,
+      golesRival: 0,
+      eventos: [{ minuto: 30, tipo: 'amarilla', equipo: ALDOSIVI, jugadora: LAREA }],
+    })
+    expect(mensajeDeLineaDeTiempo(p)).toBeNull()
   })
 })

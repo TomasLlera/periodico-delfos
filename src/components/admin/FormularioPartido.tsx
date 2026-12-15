@@ -11,6 +11,7 @@ import {
   type EntradaPartido,
 } from '@/lib/entidades/partido'
 import { ETIQUETA_ESTADO } from '@/lib/partido'
+import type { Marcador } from '@/lib/planilla'
 import { Aviso } from '@/components/admin/Aviso'
 import { BarraFormulario } from '@/components/admin/BarraFormulario'
 import { CampoNumero } from '@/components/admin/CampoNumero'
@@ -51,6 +52,11 @@ interface Props {
   /** Ya convertida a hora de Mar del Plata por el servidor. */
   fechaHoraInicial: string
   temporadaActivaId: string | null
+  /**
+   * Lo que suman los goles de la planilla, para avisar si no coincide con el
+   * resultado. `null` en un partido nuevo, que todavía no tiene planilla.
+   */
+  golesCargados?: Marcador | null
 }
 
 export function FormularioPartido({
@@ -59,6 +65,7 @@ export function FormularioPartido({
   equipos,
   fechaHoraInicial,
   temporadaActivaId,
+  golesCargados = null,
 }: Props) {
   const esNuevo = partido === null
 
@@ -73,7 +80,7 @@ export function FormularioPartido({
   })
 
   const opcionesEquipo = equipos.map((e) => ({ valor: e.id, nombre: e.nombre_corto }))
-  const avisos = avisosDePartido(f.entrada, equipos)
+  const avisos = avisosDePartido(f.entrada, equipos, golesCargados)
 
   /**
    * El slug se rearma con cada cambio que lo compone, y **sólo mientras el
