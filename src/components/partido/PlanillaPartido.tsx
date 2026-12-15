@@ -18,8 +18,12 @@ interface Props {
    * crónica, `compacta` para la portada.
    */
   variante?: VariantePlanilla
-  /** Nivel del encabezado, para no romper la jerarquía de la página. */
-  nivelTitulo?: 2 | 3 | 4
+  /**
+   * Nivel del encabezado, para no romper la jerarquía de la página. `1` sólo
+   * cuando la planilla *es* la página (`/partido/[slug]`): ahí el marcador es
+   * el título y no hay otro `<h1>`.
+   */
+  nivelTitulo?: 1 | 2 | 3 | 4
   /**
    * Envuelve la planilla en un acordeón que el lector abre y cierra.
    *
@@ -57,7 +61,7 @@ export function PlanillaPartido({
     return <PlanillaCompacta partido={partido} className={className} />
   }
 
-  const Titulo = `h${nivelTitulo}` as 'h2' | 'h3' | 'h4'
+  const Titulo = `h${nivelTitulo}` as 'h1' | 'h2' | 'h3' | 'h4'
   const idTitulo = `planilla-${variante}-${partido.id}`
 
   const titulo = (
@@ -126,7 +130,7 @@ export function PlanillaPartido({
         <div className="border-t border-border px-4 py-5 sm:px-6">
           <FormacionesPartido
             partido={partido}
-            nivelTitulo={Math.min(nivelTitulo + 1, 5) as 3 | 4 | 5}
+            nivelTitulo={Math.min(nivelTitulo + 1, 5) as 2 | 3 | 4 | 5}
           />
         </div>
 
