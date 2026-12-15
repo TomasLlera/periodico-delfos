@@ -41,7 +41,13 @@ type Handler = (contexto: {
 let notaEnLaBase: NotaConRelaciones | null = null
 
 /** `social_posts`, por `nota_id:platform`, como el UNIQUE de la 0007. */
-const posteos = new Map<string, Pick<SocialPost, 'platform' | 'status' | 'attempts' | 'error_message' | 'external_post_id'> & { nota_id: string }>()
+const posteos = new Map<
+  string,
+  Pick<SocialPost, 'platform' | 'status' | 'attempts' | 'error_message' | 'external_post_id'> & {
+    nota_id: string
+    created_at?: string
+  }
+>()
 const clave = (notaId: string, red: Red) => `${notaId}:${red}`
 let falloAlMarcar = false
 
@@ -52,6 +58,8 @@ const registro = {
   marcarEnCurso: vi.fn(async (notaId: string, _slug: string, red: Red, previos: number) => {
     if (falloAlMarcar) return false
     posteos.set(clave(notaId, red), {
+      // El `created_at` es el de la primera vez: un upsert no lo cambia.
+      created_at: posteos.get(clave(notaId, red))?.created_at ?? new Date().toISOString(),
       nota_id: notaId,
       platform: red,
       status: 'processing',
@@ -69,6 +77,14 @@ const registro = {
   marcarFallo: vi.fn(async (notaId: string, red: Red, motivo: string) => {
     const fila = posteos.get(clave(notaId, red))
     if (fila) Object.assign(fila, { status: 'failed', error_message: motivo })
+  }),
+  // Un `update ... where status <> 'success'`: nunca pisa lo que ya salió.
+  anotarNoSePostea: vi.fn(async (notaId: string, motivo: string) => {
+    for (const fila of posteos.values()) {
+      if (fila.nota_id === notaId && fila.status !== 'success') {
+        Object.assign(fila, { status: 'failed', error_message: motivo })
+      }
+    }
   }),
   registrarSalteo: vi.fn(async (notaId: string, _slug: string, red: Red, motivo: string) => {
     const fila = posteos.get(clave(notaId, red))
@@ -180,8 +196,12 @@ function correr(forzado?: boolean) {
 const redesPosteadas = () => publicar.mock.calls.map(([red]) => red)
 const estado = (red: Red) => posteos.get(clave(NOTA_ID, red))
 
-function yaHabia(red: Red, status: SocialPost['status'], attempts = 1) {
+/** Cuándo se intentó postear por primera vez: el día que salió `nota()`. */
+const PRIMER_POSTEO = '2026-12-13T15:01:00.000Z'
+
+function yaHabia(red: Red, status: SocialPost['status'], attempts = 1, creadoEn = PRIMER_POSTEO) {
   posteos.set(clave(NOTA_ID, red), {
+    created_at: creadoEn,
     nota_id: NOTA_ID,
     platform: red,
     status,
@@ -397,7 +417,7 @@ describe('postearNota — lo que no se postea', () => {
   })
 
   /**
-   * **Hallazgo: la función no chequea si la nota es de archivo.** Esa decisión
+   * **Hallazgo (DEF-21): la función no chequeaba si la nota es de archivo.** Esa decisión
    * la toma sólo `publicarNota()`, que no emite el evento. Pero el evento
    * también lo emite el botón "Reintentar" del panel (`reintentarPosteos`,
    * forzado) y la función posta cualquier nota publicada que le llegue.
@@ -406,10 +426,11 @@ describe('postearNota — lo que no se postea', () => {
    * a 2023 (pasa a ser archivo). Sigue apareciendo en /admin/posteos con
    * "Reintentar", y reintentar la postea en Instagram como si fuera de hoy.
    *
-   * Queda con `it.fails`: el caso afirma lo que debería pasar y hoy no pasa.
-   * Cuando se arregle, Vitest lo va a marcar y hay que pasarlo a `it`.
+   * Estuvo con `it.fails` hasta que se arregló. Ahora la función compara la
+   * fecha de la nota con la del primer posteo (`created_at` en
+   * `social_posts`), que es lo que `publicarNota()` compara con "ahora".
    */
-  it.fails('una nota de archivo no se postea, aunque llegue un reintento forzado', async () => {
+  it('una nota de archivo no se postea, aunque llegue un reintento forzado', async () => {
     notaEnLaBase = nota({ publicada_en: '2023-04-02T21:00:00.000Z' })
     yaHabia('facebook', 'success')
     yaHabia('instagram', 'failed')
@@ -418,5 +439,81 @@ describe('postearNota — lo que no se postea', () => {
     await correr(true)
 
     expect(publicar).not.toHaveBeenCalled()
+    // El motivo queda en social_posts, y lo que ya salió no se toca.
+    expect(estado('instagram')).toMatchObject({ status: 'failed' })
+    expect(estado('instagram')?.error_message).toContain('archivo')
+    expect(estado('facebook')).toMatchObject({ status: 'success', error_message: null })
+    expect(estado('x')).toMatchObject({ status: 'success', error_message: null })
+  })
+
+  it('reintentar dos veces una nota de archivo no postea nunca', async () => {
+    notaEnLaBase = nota({ publicada_en: '2023-04-02T21:00:00.000Z' })
+    yaHabia('facebook', 'success')
+    yaHabia('instagram', 'failed')
+
+    await correr(true)
+    await correr(true)
+
+    expect(publicar).not.toHaveBeenCalled()
+    expect(estado('facebook')?.status).toBe('success')
+  })
+
+  it.each([
+    ['archivada', 'archivada'],
+    ['en borrador', 'borrador'],
+    ['programada', 'programada'],
+  ] as const)('una nota %s con un reintento forzado no se postea y deja el motivo', async (texto, estadoNota) => {
+    notaEnLaBase = nota({ estado: estadoNota })
+    yaHabia('facebook', 'success')
+    yaHabia('instagram', 'failed')
+
+    const r = await correr(true)
+
+    expect(r.posteadas).toEqual([])
+    expect(publicar).not.toHaveBeenCalled()
+    expect(estado('instagram')?.error_message).toBe(`No se posteó: la nota está ${texto}.`)
+    expect(estado('facebook')).toMatchObject({ status: 'success', error_message: null })
+  })
+
+  it('una nota eliminada no postea y no rompe (no queda fila donde anotar: social_posts cae en cascada)', async () => {
+    notaEnLaBase = null
+
+    await expect(correr(true)).resolves.toEqual({ posteadas: [] })
+    expect(publicar).not.toHaveBeenCalled()
+    expect(registro.anotarNoSePostea).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * El otro lado de DEF-21: el arreglo no puede bloquear un reintento legítimo.
+ * "Archivo" es una nota fechada antes de su primer posteo, no una nota vieja:
+ * si Instagram falló hace tres días, reintentar hoy tiene que andar.
+ */
+describe('postearNota — un reintento legítimo de una nota que no es de archivo', () => {
+  const HACE_TRES_DIAS = '2026-12-10T15:00:00.000Z'
+
+  it('una nota publicada hace tres días se reintenta y postea sólo la red que faltaba', async () => {
+    notaEnLaBase = nota({ publicada_en: HACE_TRES_DIAS })
+    yaHabia('facebook', 'success', 1, '2026-12-10T15:01:00.000Z')
+    yaHabia('instagram', 'failed', 1, '2026-12-10T15:01:00.000Z')
+    yaHabia('x', 'success', 1, '2026-12-10T15:01:00.000Z')
+
+    const r = await correr(true)
+
+    expect(r.posteadas).toEqual(['instagram'])
+    expect(redesPosteadas()).toEqual(['instagram'])
+  })
+
+  it('reintentarlo dos veces postea una sola vez (idempotencia)', async () => {
+    notaEnLaBase = nota({ publicada_en: HACE_TRES_DIAS })
+    yaHabia('facebook', 'success', 1, '2026-12-10T15:01:00.000Z')
+    yaHabia('instagram', 'failed', 1, '2026-12-10T15:01:00.000Z')
+    yaHabia('x', 'success', 1, '2026-12-10T15:01:00.000Z')
+
+    await correr(true)
+    await correr(true)
+
+    expect(redesPosteadas()).toEqual(['instagram'])
+    expect(estado('instagram')?.status).toBe('success')
   })
 })
