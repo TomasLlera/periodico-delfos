@@ -63,7 +63,9 @@ function Bloque({
           <li key={fila.jugadora_id} className="border-b border-border last:border-b-0">
             <Link
               href={`/jugadora/${fila.jugadora.slug}`}
-              className="flex items-center gap-3 py-2 text-sm text-text hover:text-accent-text"
+              // `min-h-11`: 44 px de área táctil. Con `py-2` medía 36 (DEF-19, #13)
+              // y en la cancha se tocaba la jugadora de al lado.
+              className="flex min-h-11 items-center gap-3 py-2 text-sm text-text hover:text-accent-text"
             >
               <span className="dato w-6 shrink-0 text-right text-[13px] text-text-muted">
                 {fila.dorsal ?? '—'}
