@@ -1,4 +1,5 @@
 import { RedesDelMedio } from '@/components/layout/RedesDelMedio'
+import { anioEnArgentina } from '@/lib/formato'
 import { redesDelMedio } from '@/lib/redes-del-medio'
 import Link from 'next/link'
 
@@ -61,7 +62,8 @@ const SECCIONES = [
 export function Footer() {
   const hayRedes = redesDelMedio().length > 0
 
-  const anio = new Date().getFullYear()
+  // En hora argentina: en Vercel (UTC) el 31/12 a las 21:00 ya daba el año siguiente.
+  const anio = anioEnArgentina(new Date().toISOString())
 
   return (
     <footer className="franja mt-bloque border-t-[6px] border-accent text-block-text/70">

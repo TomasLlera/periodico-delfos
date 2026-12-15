@@ -61,6 +61,15 @@ function estadistica(parcial: Partial<EstadisticasJugadora>): EstadisticasJugado
 describe('edad', () => {
   const HOY = new Date('2026-08-02T12:00:00.000Z')
 
+  it('el 14/3 a las 22:00 hora argentina todavía no cumplió el del 15/3 (DEF-20)', () => {
+    // En UTC ya es 15/3 a la 01:00.
+    expect(edad('2000-03-15', new Date('2026-03-15T01:00:00.000Z'))).toBe(25)
+  })
+
+  it('el 15/3 a las 00:30 hora argentina ya cumplió', () => {
+    expect(edad('2000-03-15', new Date('2026-03-15T03:30:00.000Z'))).toBe(26)
+  })
+
   it('cuenta años cumplidos', () => {
     expect(edad('2000-01-15', HOY)).toBe(26)
   })

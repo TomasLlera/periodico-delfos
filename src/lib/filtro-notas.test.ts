@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   anioDeNota,
   aniosDeNotas,
@@ -111,6 +111,18 @@ describe('anioDeNota', () => {
       created_at: '2025-11-02T12:00:00.000Z',
     })
     expect(anioDeNota(borrador)).toBe(2025)
+  })
+
+  describe('con el servidor en UTC, como en Vercel', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('una nota del 31/12 a las 22:00 hora argentina es de ese año (DEF-20)', () => {
+      vi.stubEnv('TZ', 'UTC')
+      const nochevieja = nota({ titulo: 'a', publicada_en: '2027-01-01T01:00:00.000Z' })
+      expect(anioDeNota(nochevieja)).toBe(2026)
+    })
   })
 })
 
