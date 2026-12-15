@@ -1,0 +1,335 @@
+================================================================================
+EV-HTTP-2026-11-12
+Rutas de API con códigos HTTP reales — salida de las pruebas
+================================================================================
+
+Fecha ................ 12/11/2026
+Rama ................. fix/codigos-http (desde main @ ec734e2)
+Sistema bajo prueba .. Periódico Delfos — Next.js 15 + Supabase
+Entorno de medición .. next start local (build de producción) contra el
+                       proyecto de Supabase de .env.local
+Materia .............. Metodología de Sistemas de Pruebas — Clase 8
+
+OBJETIVO
+  El panel entraba por Server Actions, que responden 200 (o una redirección) y
+  ponen el error adentro del cuerpo. Desde Network, Postman o un test, un login
+  fallido y uno exitoso eran indistinguibles. Estas rutas existen para que el
+  código de estado lo dé el servidor y haya algo sobre lo cual afirmar.
+
+  EL PANEL YA USA ESTAS RUTAS. En una primera vuelta las rutas quedaron en
+  paralelo y la interfaz siguió con los Server Actions, así que el panel seguía
+  mostrando 200 en Network. Se corrigió: entrar y crear una nota ahora pasan
+  por /api/auth/login y POST /api/notas. Ver la sección 8.
+
+REGLA QUE ORDENA TODO
+  Un 500 nunca es un resultado esperado. Todo error previsible se traduce a un
+  4xx o a un 503. Ninguno de los 18 casos de abajo devolvió 500.
+
+FORMATO DE ERROR (igual en todas las rutas)
+  { "error": { "codigo": "texto_corto", "mensaje": "Explicación en español" } }
+
+================================================================================
+1. CÓDIGOS MEDIDOS CON curl
+================================================================================
+
+---- GET /api/notas ----
+q=tiburonas (con resultados)        200  [{"id":"aec3dfe2-...","titulo":"Las Tiburonas finalizaron novenas..."}]
+q=zzzzzzzzzzzz (sin coincidencias)  200  []
+q=a (más corta que el mínimo)       400  {"error":{"codigo":"datos_invalidos","mensaje":"La búsqueda tiene que tener al menos 2 caracteres."}}
+sin el parámetro q                  400  {"error":{"codigo":"datos_invalidos","mensaje":"Falta el parámetro q con el texto a buscar."}}
+
+---- GET /api/notas/[slug] ----
+slug inexistente                    404  {"error":{"codigo":"no_encontrada","mensaje":"No encontramos una nota publicada con ese slug."}}
+
+---- POST /api/auth/login ----
+sin campos                          400  {"error":{"codigo":"datos_invalidos","mensaje":"El mail no tiene un formato válido"}}
+mail con formato inválido           400  {"error":{"codigo":"datos_invalidos","mensaje":"El mail no tiene un formato válido"}}
+cuerpo que no es JSON               400  {"error":{"codigo":"datos_invalidos","mensaje":"El cuerpo tiene que ser un JSON válido."}}
+credenciales incorrectas            401  {"error":{"codigo":"credenciales_invalidas","mensaje":"No pudimos entrar con esos datos."}}
+credenciales correctas              200  cookie de sesión sb-…-auth-token presente
+
+---- POST /api/notas ----
+sin sesión                          401  {"error":{"codigo":"sin_sesion","mensaje":"Necesitás iniciar sesión para hacer esto."}}
+con el usuario de prueba            201  {"id":"e7a4e8a2-...","slug":"prueba-evid-...","estado":"borrador"}
+el mismo slug otra vez              409  {"error":{"codigo":"conflicto","mensaje":"Ya existe una nota con ese slug."}}
+
+---- La página (defecto #12) ----
+GET /nota/<inexistente>             404  pantalla "No encontramos" en español
+
+NOTA SOBRE EL 429 Y EL 503
+  No se pueden provocar a mano sin degradar el servicio: el 429 exigiría
+  golpear Supabase Auth hasta que corte, y el 503 exigiría tirar la base abajo.
+  Los dos están cubiertos en Vitest con el cliente mockeado, que es el nivel
+  donde corresponde probarlos.
+
+================================================================================
+2. VITEST — 833 pruebas, 52 archivos
+================================================================================
+
+$ pnpm test
+
+ Test Files  52 passed (52)
+      Tests  833 passed (833)
+   Duration  23.45s
+
+De ésas, 50 son nuevas y cubren un caso por código de cada ruta:
+
+  src/lib/api/errores.test.ts            el mapeo de errores a códigos HTTP
+  src/app/api/auth/login/route.test.ts   200 · 400 ×4 · 401 ×2 · 429 · 503 ×2
+  src/app/api/notas/route.test.ts        200 ×2 · 400 ×5 · 401 · 403 · 201 · 409 · 503 ×2
+  src/app/api/notas/[slug]/route.test.ts 200 · 404 ×2 · 503
+
+El 503 se prueba simulando la base caída: el doble de Supabase tira
+"fetch failed" y la ruta tiene que contestar 503 con Retry-After, nunca 500.
+
+================================================================================
+3. PLAYWRIGHT — proyecto estados (sin pantalla, por protocolo)
+================================================================================
+
+$ pnpm test:e2e --project=estados --reporter=list
+
+Running 22 tests using 6 workers
+
+  ok  1 /partido/este-partido-no-existe devuelve 404 y no 200
+  ok  2 /nota/esta-nota-no-existe-en-la-base devuelve 404 y no 200
+  ok  3 /plantel/este-plantel-no-existe devuelve 404 y no 200
+  ok  4 /temporada/esta-temporada-no-existe devuelve 404 y no 200
+  ok  5 /jugadora/esta-jugadora-no-existe devuelve 404 y no 200
+  ok  6 una ruta que no existe en el router devuelve 404
+  ok  7 /cronicas?pagina=9999 devuelve 404 y no 500
+  ok  8 /analisis?pagina=9999 devuelve 404 y no 500
+  ok  9 una búsqueda sin resultados es 200, no 404
+  ok 10 la primera página de un listado es 200
+  ok 11 la portada es 200
+  ok 12 el panel sin sesión redirige al login con el volver puesto
+  ok 13 la pantalla de login es 200 sin sesión
+  ok 14 GET /api/notas › una búsqueda con resultados es 200 y devuelve una lista
+  ok 15 GET /api/notas › una búsqueda sin coincidencias es 200 con [], y no 404
+  ok 16 GET /api/notas/[slug] › una nota que no existe es 404, con el formato de error fijo
+  ok 17 GET /api/notas › una búsqueda más corta que el mínimo es 400
+  ok 18 POST /api/auth/login › sin campos es 400 y no 401
+  ok 19 POST /api/auth/login › con la contraseña equivocada es 401, no deja cookie y el panel sigue cerrado
+  ok 20 POST /api/notas sin sesión es 401 y no crea nada
+  ok 21 las rutas de /api con el usuario de prueba › el login correcto es 200 y deja la cookie de sesión
+  ok 22 las rutas de /api con el usuario de prueba › crear una nota es 201, y el mismo slug otra vez es 409
+
+  22 passed (9.6s)
+
+================================================================================
+4. SUITE E2E COMPLETA
+================================================================================
+
+$ pnpm test:e2e --reporter=list
+
+  2 failed
+    [rendimiento] / pinta en menos de 2500 ms en 4G ....... 3524 ms
+    [rendimiento] /cronicas pinta en menos de 2500 ms en 4G  3524 ms
+  8 skipped
+  291 passed (4.3m)
+
+LOS DOS ROJOS NO SON UNA REGRESIÓN, y se verificó en vez de suponerlo:
+
+$ pnpm test:e2e --project=rendimiento --reporter=list
+
+  LCP /         → 1540 ms
+  LCP /cronicas → 1932 ms
+  LCP /partido/fecha-1-aldosivi-defensores-de-belgrano-2026 → 664 ms
+  3 passed (17.5s)
+
+  Aislados dan 1540 ms y 1932 ms, bien debajo del tope de 2500. Es la carga de
+  la máquina con diez proyectos en paralelo, y está documentado en el propio
+  repositorio: el proyecto rendimiento corre con fullyParallel: false por esto
+  mismo, y su comentario lo mide — "en paralelo la portada da 3264 ms y de a
+  una, 1800". Es el mismo fenómeno que DEF-13.
+
+================================================================================
+5. LINT, TIPOS Y BUILD
+================================================================================
+
+$ pnpm exec tsc --noEmit
+  (sin salida — 0 errores)
+
+$ pnpm lint
+  ✖ 5 problems (0 errors, 5 warnings)
+  Los 5 avisos son los de <img> ya conocidos y documentados en cada componente:
+  InsertarVideo, CajaAutor, EspacioSponsor, EscudoEquipo y uno más. Ninguno es
+  nuevo.
+
+$ pnpm build
+  exit 0
+
+================================================================================
+6. ESCRITURAS EN PRODUCCIÓN
+================================================================================
+
+Autorizadas .......... sólo las del usuario de prueba E2E, con credenciales
+                       leídas del entorno y nunca escritas en un archivo.
+Creado ............... notas de prueba con slug prueba-api-http-<timestamp>
+                       (suite) y prueba-evid-<timestamp> (curl), siempre como
+                       borrador — la ruta no publica.
+Borrado .............. sí, y verificado.
+Verificación final ... consulta por slug like prueba-api-http-* ......... []
+                       consulta por slug like prueba-evid-* ............. []
+                       consulta por slug like prueba-postman-* .......... []
+
+El borrado de la suite va en un bloque finally: pase lo que pase con los
+asserts, la nota de prueba no queda en la base.
+
+================================================================================
+7. PENDIENTE
+================================================================================
+
+DEFECTO NUEVO — el 404 de /nota/<slug> se sirve sin el layout raíz.
+
+  Encontrado al verificar la sección 5. El status es 404 y la pantalla está en
+  español con los tokens del sitio, así que el contrato de la sección se
+  cumple. Pero el documento no es el mismo que el de una ruta inventada:
+
+                              /nota/<inexistente>   /una-ruta-inventada
+    status                    404                   404
+    tamaño                    33.719 bytes          52.201 bytes
+    <html>                    id="__next_error__"   lang="es-AR"
+    <header> / <footer>       ausentes              presentes
+
+  Next sirve su documento de error y manda la pantalla en español como parche
+  del cliente. Quien no ejecuta JavaScript —un buscador, entre otros— recibe un
+  documento casi vacío y sin el idioma declarado.
+
+  Se intentaron dos arreglos y NINGUNO lo corrigió; los dos fueron revertidos:
+    1. Llamar notFound() desde generateMetadata(), para decidir el 404 antes de
+       empezar a renderizar. Sin efecto: en Next 15 los metadatos se resuelven
+       en paralelo con la página, no antes.
+    2. Declarar un not-found.tsx propio del segmento nota/[slug]. Sin efecto
+       sobre el shell: subió de 33.719 a 43.398 bytes, pero siguió sin layout
+       raíz, sin lang y sin chrome.
+
+  Lo que queda por probar toca cómo el layout raíz hace streaming, y la regla
+  de trabajo dice no cambiar el comportamiento de las páginas sin consultar.
+  Queda abierto, a la espera de esa decisión.
+
+  Lo que sí quedó del intento: getNotaPorSlug() ahora va envuelta en cache() de
+  React. La página la pedía dos veces por request —una en generateMetadata y
+  otra en el componente— y eran dos consultas idénticas a la base por cada nota
+  servida. Ese cambio se conservó porque se justifica solo.
+
+SECRETS DEL JOB DE CI — los tiene que cargar una persona.
+
+  El job estados de .github/workflows/ci.yml necesita, en Settings → Secrets →
+  Actions: NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY
+  (obligatorios) y E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD (opcionales: sin ellos
+  los casos que crean una nota se saltean solos en vez de fallar). Sin los dos
+  primeros el job nace rojo. No se pueden cargar desde acá.
+
+COLECCIÓN DE POSTMAN — se creó, no se actualizó. (sigue en la sección 7)
+
+  El encargo pedía actualizarla. No existía ninguna en el repositorio: el
+  informe de pruebas ya lo decía ("los 12 casos de la clase 8 no están en el
+  repositorio"). Queda en postman/periodico-delfos.postman_collection.json, con
+  sus pm.test. No se corrió con Newman: no está instalado en esta máquina.
+
+================================================================================
+
+================================================================================
+8. EL PANEL, MEDIDO EN EL NAVEGADOR
+================================================================================
+
+Las rutas solas no alcanzaban: lo que se pide es ver el código en la pestaña
+Network al usar el panel. El formulario de login y la creacion de notas ahora
+hablan con las rutas por fetch, asi que el panel muestra el codigo real.
+
+Medido con Edge contra el build de produccion, escuchando las respuestas:
+
+  1) Login con contrasena incorrecta, desde el panel
+     POST /api/auth/login -> 401
+
+  2) Login correcto, desde el panel
+     POST /api/auth/login -> 200   (y entra: aparece la barra del panel)
+
+  3) Crear una nota desde el panel
+     POST /api/notas -> 201
+     {"id":"a3476c80-...","titulo":"Nota debug","slug":"prueba-dbg-...",
+      "categoria":"cronica","estado":"borrador","autor_id":"e0f6cf38-..."}
+     URL final: /admin/notas/a3476c80-ce3b-4891-bfc8-6e3aede7d301
+     (el editor salta a la nota creada: recargar no crea una segunda)
+
+QUE SE MOVIO Y QUE NO
+  Se movieron ...... entrar con contrasena, y crear una nota.
+  No se movieron ... editar una nota, publicar, programar y el magic link.
+                     Editar no agrega ningun codigo nuevo: es el mismo 200 de
+                     siempre. Publicar y programar disparan el auto-posteo a
+                     las redes y ese camino no se toca sin motivo. El magic
+                     link manda un mail y contesta que lo mando.
+
+LO QUE SE PAGA
+  El envio del login pasa a depender de JavaScript: antes el <form action={}>
+  de React andaba sin JS. Es aceptable en el panel, que ya es una aplicacion de
+  cliente de punta a punta —el editor es TipTap— y no lo seria en el buscador
+  del sitio publico, que sigue siendo un <form method="get"> sin JS.
+
+TESTS ACTUALIZADOS
+  e2e/admin.login.spec.ts ahora afirma sobre el codigo, que es lo que antes no
+  se podia escribir:
+    contrasena equivocada ....... expect(respuesta.status()).toBe(401)
+    mail sin cuenta ............. expect(respuesta.status()).toBe(401)
+    sin contrasena .............. expect(respuesta.status()).toBe(400)
+  Los 8 casos del login pasan, y la suite completa tambien: 293 passed,
+  0 failed, 8 skipped.
+
+CODIGO MUERTO RETIRADO
+  Las funciones entrar() y entrarConContrasena() de src/actions/sesion.ts se
+  borraron: ya no las llama nadie. Quedan enviarMagicLink() y salir().
+
+================================================================================
+
+================================================================================
+9. EL CONTRATO COMPLETO DEL PANEL
+================================================================================
+
+Las cuatro acciones del panel dan ahora el codigo que corresponde. Medido con
+curl contra el build de produccion, en una sola corrida y en este orden:
+
+  login (POST /api/auth/login) ................... 200
+  crear (POST /api/notas) ........................ 201
+  editar un borrador (PUT /api/notas/<id>) ....... 200
+  publicar (POST /api/publicaciones) ............. 201 Created
+                                      Location: /nota/prueba-pub2-...
+  /nota/<slug> ya existe (antes daba 404) ........ 200
+  editar con un dato que viola un CHECK .......... 400 datos_invalidos
+  editar un id inexistente ....................... 404
+  borrar (DELETE /api/notas/<id>) ................ 200
+  borrar otra vez ................................ 404
+
+POR QUE PUBLICAR ES 201 Y NO 200
+  Antes de publicarla, /nota/<slug> devolvia 404. Despues devuelve 200. La
+  peticion hace existir un recurso publico que no existia, que es exactamente
+  lo que significa 201 Created, y por eso la respuesta lleva Location. Esta
+  modelado como coleccion propia —/api/publicaciones— porque lo que se crea es
+  la publicacion. Guardar el texto de una nota que ya existe sigue siendo una
+  edicion y sigue siendo 200: ahi no nace nada.
+
+UN DEFECTO QUE ENCONTRO ESTA VERIFICACION
+  Editar una nota publicada mandando publicada_en en null choca contra el CHECK
+  publicada_tiene_fecha (codigo 23514 de Postgres) y devolvia 500. Un CHECK
+  violado es un dato que vino mal: corresponde 400. Estaba mal mapeado —caia en
+  "falla"— y es justo lo que la regla de la clase 8 prohibe. Corregido: 23514,
+  22007 y 22008 van a datos_invalidos, PGRST116 y 42501 a no_encontrada.
+  Se encontro corriendo el contrato entero de punta a punta, no leyendo codigo.
+
+SIN SESION, NADA DEL PANEL CONTESTA 2xx
+  POST /api/notas ............ 401     PUT /api/notas/<id> ....... 401
+  DELETE /api/notas/<id> ..... 401     POST /api/publicaciones ... 401
+
+CUIDADO AL PROBAR PUBLICAR
+  Publicar con fecha de hoy dispara el auto-posteo a Facebook, Instagram y X.
+  No es efecto de la ruta —lo decide publicarNota() igual que siempre— pero
+  conviene saberlo: para verificar se uso una fecha vieja (nota de archivo),
+  que no postea. La nota de prueba se borro al terminar.
+
+SUITES
+  pnpm lint ...... 0 errores (5 avisos de <img>, los de siempre)
+  pnpm exec tsc .. limpio
+  pnpm test ...... 856 pasan, 53 archivos
+  pnpm test:e2e .. 296 pasan, 0 fallan, 8 saltean
+  proyecto estados 25 pasan
+
+================================================================================

@@ -57,3 +57,6 @@ supabase/.temp/
 
 # La sesión que guarda Playwright para entrar al panel: lleva tokens.
 e2e/.sesion-admin.json
+
+# Exportación de WordPress: trae los emails de los usuarios del sitio viejo.
+*.WordPress.*.xml

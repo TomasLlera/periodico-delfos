@@ -1,0 +1,8 @@
+$ pnpm test  (vitest 4.1.12, Node 22.20.0)
+ Test Files  55 passed (55)
+      Tests  880 passed | 3 expected fail (883)
+   Start at  22:26:51
+   Duration  9.22s (transform 3.35s, setup 0ms, import 41.09s, tests 2.09s, environment 17ms)
+--- sin formato.test.ts: npx vitest run --exclude src/lib/formato.test.ts
+ Test Files  54 passed (54)
+      Tests  878 passed (878)
