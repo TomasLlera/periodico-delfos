@@ -69,7 +69,10 @@ en el request.
   que da trampa de foco, Escape y foco restaurado sin escribirlos),
   `ProveedorTema` y `ToggleTema` (el tema claro/oscuro), `CompactarCabecera`
   (no dibuja nada: marca el `<html>` cuando la página bajó, para que la cabecera
-  fija se achique sin volver cliente al `Header`), más todo `/admin`.
+  fija se achique sin volver cliente al `Header`), `SostenerLecturaAlGirar`
+  (tampoco dibuja: al girar el celular devuelve a la pantalla lo que se estaba
+  leyendo, porque el navegador conserva los píxeles de scroll y no el contenido),
+  más todo `/admin`.
   **El buscador anda sin JS**: es un `<form method="get">` adentro de un
   `<details>`, y `BuscadorHeader` es cliente sólo por dos cortesías que
   `<details>` no trae —el foco al campo y el cierre con Escape—, las dos

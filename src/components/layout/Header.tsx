@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { etiquetaTemperatura, temperaturaAccesible } from '@/lib/clima'
 import { BuscadorHeader } from './BuscadorHeader'
 import { CompactarCabecera } from './CompactarCabecera'
+import { SostenerLecturaAlGirar } from './SostenerLecturaAlGirar'
 import { FechaDeHoy } from './FechaDeHoy'
 import { NavPrincipal } from './NavPrincipal'
 import { ToggleTema } from './ToggleTema'
@@ -77,6 +78,7 @@ export function Header({ temperatura = null }: Props) {
     <>
       <header className="cabecera sticky top-0 z-30 border-b border-block-border bg-header-bg text-header-text">
         <CompactarCabecera />
+        <SostenerLecturaAlGirar />
 
         <div className="cabecera-fila contenedor flex items-center justify-between gap-4 py-3 md:gap-8 md:py-4">
           <Link href="/" className="marca cabecera-marca min-w-0 text-[1.7rem] md:text-[2.3rem]">
