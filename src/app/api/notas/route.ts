@@ -1,4 +1,7 @@
+import { z } from 'zod'
+import { guardarNota } from '@/actions/notas'
 import { ERRORES, mapearErrorSupabase, respuestaDeError } from '@/lib/api/errores'
+import { errorDeResultado } from '@/lib/api/resultado-nota'
 import { LARGO_MINIMO, terminoBuscado } from '@/lib/busqueda'
 import { esquemaNota, filaDesde, firmaDe } from '@/lib/nota'
 import { getAutorDeLaSesion } from '@/lib/supabase/queries/autores'
@@ -77,6 +80,13 @@ export async function GET(request: Request): Promise<Response> {
  * el layout del panel; acá se chequea antes para poder devolver el código
  * correcto en vez de dejar que la política de la base conteste `42501` y
  * tener que adivinar cuál de los dos era.
+ *
+ * **Acepta un `id` en el cuerpo, y es lo que arregla DEF-16 (issue #17).** El
+ * editor reserva el id al abrirse y lo manda acá. Si un corte de señal se come
+ * la respuesta después de que la fila ya se insertó, el reintento choca contra
+ * la clave primaria: eso no es un conflicto sino el mismo pedido otra vez, así
+ * que se actualiza esa nota con lo que llegó y se contesta el mismo 201 que se
+ * perdió. Sin `id` —Postman, un script— la base pone uno, como siempre.
  */
 export async function POST(request: Request): Promise<Response> {
   let autorDeLaSesion
@@ -106,6 +116,11 @@ export async function POST(request: Request): Promise<Response> {
     return respuestaDeError(ERRORES.datosInvalidos('El cuerpo tiene que ser un JSON válido.'))
   }
 
+  const id = idPedido(recibido)
+  if (id === false) {
+    return respuestaDeError(ERRORES.datosInvalidos('El id de la nota tiene que ser un UUID.'))
+  }
+
   // El mismo esquema que valida el formulario del panel. Duplicar las reglas
   // acá sería la forma segura de que un día digan cosas distintas.
   const parseo = esquemaNota.safeParse(recibido)
@@ -119,9 +134,15 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const { data, error } = await insertarNota({
       ...filaDesde(parseo.data),
+      ...(id ? { id } : {}),
       autor_id: firmaDe(autorDeLaSesion),
       estado: 'borrador',
     })
+
+    // El reintento de una creación que sí llegó: ver arriba.
+    if (id && error?.code === '23505' && (error.message ?? '').includes('notas_pkey')) {
+      return await repetirCreacion(recibido, id)
+    }
 
     if (error) {
       // El caso frecuente, y por eso lleva su propio mensaje: dos notas del
@@ -138,4 +159,26 @@ export async function POST(request: Request): Promise<Response> {
   } catch (falla) {
     return con503(mapearErrorSupabase(falla, { haySesion: true }))
   }
+}
+
+/** `undefined` si no vino, `false` si vino y no sirve. */
+function idPedido(recibido: unknown): string | undefined | false {
+  if (recibido === null || typeof recibido !== 'object' || !('id' in recibido)) return undefined
+
+  const id = (recibido as Record<string, unknown>).id
+  if (id === null || id === undefined) return undefined
+  return z.uuid().safeParse(id).success ? (id as string) : false
+}
+
+/**
+ * La nota ya existe con ese id porque el primer pedido llegó: se guarda lo que
+ * trae el reintento —quizás con el título retocado mientras no había señal— y
+ * se contesta como la creación que fue.
+ */
+async function repetirCreacion(recibido: unknown, id: string): Promise<Response> {
+  const resultado = await guardarNota(recibido, id)
+
+  if (resultado.codigo) return con503(errorDeResultado(resultado))
+
+  return Response.json({ id: resultado.id, slug: resultado.slug }, { status: 201 })
 }

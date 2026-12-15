@@ -1,18 +1,22 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, useState, useTransition } from 'react'
-import { subirImagen } from '@/actions/imagenes'
+import { useMemo, useState, useTransition } from 'react'
 import { programarNota } from '@/actions/notas'
 import { crearNotaPorApi, editarNotaPorApi, publicarNotaPorApi } from '@/lib/api/notas-cliente'
-import { chequearImagen } from '@/lib/imagen'
+import { avisoSinRed, type Pendiente } from '@/lib/borrador'
+import { enviarSinPerder } from '@/lib/envio-nota'
 import { entradaDesdeNota, esquemaNota, slugDesdeTitulo, type EntradaNota } from '@/lib/nota'
 import { esSobrePublicada, notaDePrevisualizacion } from '@/lib/vista-previa'
+import { AvisoBorrador } from '@/components/admin/AvisoBorrador'
+import { AvisoReconexion } from '@/components/admin/AvisoReconexion'
 import { BarraAcciones } from '@/components/admin/BarraAcciones'
+import { usarBorrador } from '@/components/admin/usarBorrador'
+import { usarImagenElegida } from '@/components/admin/usarImagenElegida'
 import { CampoImagen } from '@/components/admin/CampoImagen'
 import type { NotaEnlazable } from '@/components/admin/EnlazarNota'
 import { CamposClasificacion } from '@/components/admin/CamposClasificacion'
-import { CampoTexto } from '@/components/admin/CampoTexto'
+import { CamposEncabezado } from '@/components/admin/CamposEncabezado'
 import { EditorCuerpo } from '@/components/admin/EditorCuerpo'
 import { VistaPrevia } from '@/components/admin/VistaPrevia'
 import type { Autor, NotaConRelaciones, PartidoConEquipos, Temporada } from '@/types'
@@ -34,6 +38,12 @@ import type { Autor, NotaConRelaciones, PartidoConEquipos, Temporada } from '@/t
 interface Props {
   /** La nota guardada, si se está editando. `null` al crear. */
   nota: NotaConRelaciones | null
+  /**
+   * El id que la nota nueva va a tener, reservado al abrir el editor. Es lo que
+   * permite reintentar el primer envío después de un corte sin crear dos notas
+   * (DEF-16). Al editar no hace falta: manda el de `nota`.
+   */
+  idReservado?: string
   temporadas: readonly Temporada[]
   partidos: readonly PartidoConEquipos[]
   /** Las publicadas, para el botón de anclar del editor. */
@@ -42,35 +52,60 @@ interface Props {
   autor: Autor
 }
 
-export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }: Props) {
+export function FormularioNota({ nota, idReservado, temporadas, partidos, enlazables, autor }: Props) {
   const router = useRouter()
   const [entrada, setEntrada] = useState<EntradaNota>(() => entradaDesdeNota(nota))
   const [errores, setErrores] = useState<Record<string, string>>({})
   const [aviso, setAviso] = useState<string | null>(null)
   const [guardando, empezar] = useTransition()
 
-  // La imagen elegida y todavía sin subir. Va separada de `entrada` a
-  // propósito: en `entrada.imagen_portada` sólo puede vivir una URL del bucket,
-  // porque es lo que se guarda en la base, y un `blob:` no lo ve nadie más que
-  // este navegador (regla no negociable 6).
-  const [archivo, setArchivo] = useState<File | null>(null)
-  const [urlLocal, setUrlLocal] = useState<string | null>(null)
+  // La foto elegida y todavía sin subir: ver `usarImagenElegida`.
+  const imagen = usarImagenElegida({ onUrl: (url) => cambiar('imagen_portada', url), onAviso: setAviso })
   const [previa, setPrevia] = useState(false)
 
   const esNueva = nota === null
 
-  // El `blob:` se libera al cambiar de archivo y al desmontar. Sin esto, cada
-  // foto probada queda retenida hasta que se recarga la página.
-  useEffect(() => {
-    if (!archivo) {
-      setUrlLocal(null)
-      return
-    }
+  // DEF-16: lo escrito se copia al navegador mientras se escribe, se ofrece al
+  // volver a abrir, y lo que quedó a medias por un corte se retoma al volver la
+  // red. Ver `usarBorrador`.
+  const guardada = useMemo(() => entradaDesdeNota(nota), [nota])
+  const borrador = usarBorrador({
+    idInicial: nota?.id ?? idReservado ?? '',
+    nueva: esNueva,
+    entrada,
+    guardada,
+    alRecuperar: (b) => setEntrada(b.entrada),
+    alVolverLaRed: (p) => {
+      if (p.tipo === 'guardar') alGuardar()
+    },
+  })
+  const id = nota?.id ?? (borrador.id || null)
 
-    const url = URL.createObjectURL(archivo)
-    setUrlLocal(url)
-    return () => URL.revokeObjectURL(url)
-  }, [archivo])
+  /**
+   * Lo que pasa después de cada envío, igual para los tres. `true` si salió.
+   * Sin red, lo escrito ya está en el dispositivo (se respaldó antes de
+   * mandar) y queda anotado qué retomar.
+   */
+  function trasEnvio(r: { error?: string; motivos?: string[]; sinRed?: true }, p: Pendiente, respaldado: boolean): boolean {
+    if (r.sinRed) {
+      borrador.setPendiente(p)
+      setAviso(avisoSinRed(p, respaldado))
+      return false
+    }
+    if (r.error) {
+      setAviso([r.error, ...(r.motivos ?? [])].join(' · '))
+      return false
+    }
+    borrador.olvidar()
+    return true
+  }
+
+  function reanudar(p: Pendiente) {
+    borrador.setPendiente(null)
+    if (p.tipo === 'publicar') alPublicar(p.publicadaEn)
+    else if (p.tipo === 'programar') alProgramar(p.publicarEn)
+    else alGuardar()
+  }
 
   /**
    * La entrada como se va a ver, con la imagen elegida en el lugar de la
@@ -79,44 +114,14 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
    */
   const entradaEfectiva: EntradaNota = {
     ...entrada,
-    imagen_portada: urlLocal ?? entrada.imagen_portada,
+    imagen_portada: imagen.urlLocal ?? entrada.imagen_portada,
   }
 
   function elegirArchivo(nuevo: File | null) {
-    if (!nuevo) {
-      setArchivo(null)
-      cambiar('imagen_portada', null)
-      return
-    }
-
-    const chequeo = chequearImagen(nuevo.type, nuevo.size)
-    if (!chequeo.ok) {
-      setAviso(chequeo.motivo ?? 'Esa imagen no se puede usar')
-      return
-    }
-
-    setAviso(null)
-    setArchivo(nuevo)
+    if (imagen.elegir(nuevo) && !nuevo) cambiar('imagen_portada', null)
   }
 
-  /**
-   * Sube la imagen pendiente, si hay, y devuelve la entrada lista para la base.
-   * `null` si la subida falló: el llamador corta ahí y no guarda a medias.
-   */
-  async function conImagenSubida(): Promise<EntradaNota | null> {
-    if (!archivo) return entrada
-
-    const formData = new FormData()
-    formData.set('archivo', archivo)
-    const r = await subirImagen(formData)
-
-    if (r.error || !r.url) {
-      setAviso(r.error ?? 'No se pudo subir la imagen')
-      return null
-    }
-
-    return { ...entrada, imagen_portada: r.url }
-  }
+  const conImagenSubida = () => imagen.subir(entrada)
 
   function cambiar<C extends keyof EntradaNota>(campo: C, valor: EntradaNota[C]) {
     setEntrada((previa) => ({ ...previa, [campo]: valor }))
@@ -167,19 +172,19 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
     if (!validar()) return
 
     empezar(async () => {
-      const lista = await conImagenSubida()
-      if (!lista) return
-
+      const respaldado = borrador.respaldar()
       // Crear es 201 y editar es 200: dos códigos porque son dos hechos. Lo
-      // decide que la nota tenga id, que es lo mismo que decide `esNueva`.
-      const r = nota?.id ? await editarNotaPorApi(lista, nota.id) : await crearNotaPorApi(lista)
+      // decide que la nota ya exista, que es lo mismo que decide `esNueva`.
+      // Crear manda el id reservado: un reintento tras un corte no duplica.
+      const r = await enviarSinPerder('guardar', async () => {
+        const lista = await conImagenSubida()
+        if (!lista) return null
+        return nota?.id ? editarNotaPorApi(lista, nota.id) : crearNotaPorApi(lista, borrador.id)
+      })
+      if (!r || !trasEnvio(r, { tipo: 'guardar' }, respaldado)) return
 
-      if (r.error) {
-        setAviso(r.error)
-        return
-      }
       setAviso('Guardado')
-      setArchivo(null)
+      imagen.setArchivo(null)
       // Al crear, la URL pasa a ser la de la nota: recargar el editor no
       // vuelve a crear una segunda.
       if (esNueva && r.id) router.replace(`/admin/notas/${r.id}`)
@@ -211,16 +216,15 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
    */
   function alProgramar(publicarEn: string) {
     empezar(async () => {
-      const lista = await conImagenSubida()
-      if (!lista) {
+      const respaldado = borrador.respaldar()
+      // `programarNota` es un Server Action: sin red tira, y sin
+      // `enviarSinPerder` eso era la pantalla de error y la nota perdida.
+      const r = await enviarSinPerder('programar', async () => {
+        const lista = await conImagenSubida()
+        return lista ? programarNota(lista, id, publicarEn) : null
+      })
+      if (!r || !trasEnvio(r, { tipo: 'programar', publicarEn }, respaldado)) {
         setPrevia(false)
-        return
-      }
-
-      const r = await programarNota(lista, nota?.id ?? null, publicarEn)
-      if (r.error) {
-        setPrevia(false)
-        setAviso([r.error, ...(r.motivos ?? [])].join(' · '))
         return
       }
       router.push('/admin')
@@ -233,21 +237,21 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
    */
   function alPublicar(publicadaEn: string | null = null) {
     empezar(async () => {
-      const lista = await conImagenSubida()
-      if (!lista) {
-        setPrevia(false)
-        return
-      }
-
       // **Publicar va por `POST /api/publicaciones`, que devuelve 201.** Antes
       // iba por el Server Action y eso era un 200 tanto si la nota salía como
       // si le faltaba la bajada. Publicar hace existir `/nota/<slug>`, que
       // hasta ese momento devolvía 404: lo que ocurre es una creación, y el
       // código lo dice.
-      const r = await publicarNotaPorApi(lista, nota?.id ?? null, publicadaEn)
-      if (r.error) {
+      //
+      // Sin red, lo escrito queda en el formulario y el aviso dice que se puede
+      // volver a publicar: con el mismo id, el servidor no crea otra nota.
+      const respaldado = borrador.respaldar()
+      const r = await enviarSinPerder('publicar', async () => {
+        const lista = await conImagenSubida()
+        return lista ? publicarNotaPorApi(lista, id, publicadaEn) : null
+      })
+      if (!r || !trasEnvio(r, { tipo: 'publicar', publicadaEn }, respaldado)) {
         setPrevia(false)
-        setAviso(r.error)
         return
       }
       router.push('/admin')
@@ -256,36 +260,21 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
 
   return (
     <div className="flex flex-col gap-5">
-      <CampoTexto
-        id="titulo"
-        etiqueta="Título"
-        valor={entrada.titulo}
-        onCambio={cambiarTitulo}
-        error={errores.titulo}
-        ayuda="Sin el sufijo «Fecha N – Aldosivi…»: eso sale solo de los datos del partido."
-      />
+      {borrador.oferta && (
+        <AvisoBorrador
+          borrador={borrador.oferta}
+          actualizadaEn={nota?.updated_at ?? null}
+          onRecuperar={borrador.recuperar}
+          onDescartar={borrador.descartar}
+        />
+      )}
 
-      <CampoTexto
-        id="slug"
-        etiqueta="Slug"
-        valor={entrada.slug}
-        onCambio={(v) => cambiar('slug', v)}
-        error={errores.slug}
-        ayuda={
-          esNueva
-            ? 'Se arma solo con el título. Podés corregirlo antes de guardar.'
-            : 'Es la URL pública y ya está en la calle: cambiarla rompe los links compartidos.'
-        }
-      />
-
-      <CampoTexto
-        id="bajada"
-        etiqueta="Bajada"
-        valor={entrada.bajada}
-        onCambio={(v) => cambiar('bajada', v)}
-        error={errores.bajada}
-        largo
-        ayuda="Obligatoria. Es lo que se lee abajo del título y lo que viaja a las redes."
+      <CamposEncabezado
+        entrada={entrada}
+        esNueva={esNueva}
+        errores={errores}
+        onTitulo={cambiarTitulo}
+        onCambio={cambiar}
       />
 
       <div className="flex flex-col gap-1">
@@ -308,7 +297,7 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
 
       <CampoImagen
         urlGuardada={entrada.imagen_portada}
-        urlLocal={urlLocal}
+        urlLocal={imagen.urlLocal}
         alt={entrada.imagen_alt}
         credito={entrada.imagen_credito}
         errorAlt={errores.imagen_alt}
@@ -316,6 +305,14 @@ export function FormularioNota({ nota, temporadas, partidos, enlazables, autor }
         onAlt={(v) => cambiar('imagen_alt', v)}
         onCredito={(v) => cambiar('imagen_credito', v)}
       />
+
+      {borrador.pendiente && borrador.pendiente.tipo !== 'guardar' && borrador.hayConexion && (
+        <AvisoReconexion
+          pendiente={borrador.pendiente}
+          ocupado={guardando}
+          onReanudar={() => borrador.pendiente && reanudar(borrador.pendiente)}
+        />
+      )}
 
       <BarraAcciones
         aviso={aviso}

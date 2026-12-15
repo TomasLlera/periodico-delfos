@@ -40,6 +40,8 @@ const tabla = new Map<string, Record<string, unknown>>()
 let escrituras: Escritura[] = []
 /** Lo que devuelve la base al escribir, si se quiere simular que falla. */
 let errorAlEscribir: { code?: string; message: string } | null = null
+/** Filas que existen pero RLS no deja ver: el insert choca y el update no las encuentra. */
+const ocultas = new Set<string>()
 
 const notas = {
   // `fechaGuardada()`: select('publicada_en').eq('id', id).maybeSingle()
@@ -51,28 +53,45 @@ const notas = {
       }),
     }),
   }),
-  // Editar: update(fila).eq('id', id).select('id, slug').single()
+  // Publicar con id (DEF-16): update(fila).eq('id', id).[neq('estado', …)]
+  // .select('id, slug').maybeSingle(). Sin fila que cumpla, `maybeSingle`
+  // devuelve `data: null` sin error, como PostgREST. Sólo se anota la
+  // escritura que de verdad cambió algo.
   update: (fila: Record<string, unknown>) => ({
-    eq: (_columna: string, id: string) => ({
-      select: () => ({
-        single: async () => {
+    eq: (_columna: string, id: string) => {
+      const condiciones: [string, unknown][] = []
+      const escribir = async () => {
+        if (errorAlEscribir) {
           escrituras.push({ op: 'update', id, fila })
-          if (errorAlEscribir) return { data: null, error: errorAlEscribir }
-          const actual = tabla.get(id)
-          if (!actual) return { data: null, error: { code: 'PGRST116', message: '0 rows' } }
-          Object.assign(actual, fila)
-          return { data: { id, slug: actual.slug }, error: null }
+          return { data: null, error: errorAlEscribir }
+        }
+        const actual = tabla.get(id)
+        if (!actual || condiciones.some(([c, v]) => actual[c] === v)) return { data: null, error: null }
+        escrituras.push({ op: 'update', id, fila })
+        Object.assign(actual, fila)
+        return { data: { id, slug: actual.slug }, error: null }
+      }
+      const consulta = {
+        neq: (columna: string, valor: unknown) => {
+          condiciones.push([columna, valor])
+          return consulta
         },
-      }),
-    }),
+        select: () => ({ maybeSingle: escribir }),
+      }
+      return consulta
+    },
   }),
-  // Crear: insert(fila).select('id, slug').single()
+  // Crear: insert(fila).select('id, slug').single(). Con el id del editor, si
+  // ya existe choca contra la clave primaria.
   insert: (fila: Record<string, unknown>) => ({
     select: () => ({
       single: async () => {
-        escrituras.push({ op: 'insert', id: null, fila })
+        escrituras.push({ op: 'insert', id: (fila.id as string | undefined) ?? null, fila })
         if (errorAlEscribir) return { data: null, error: errorAlEscribir }
-        const id = 'nota-nueva'
+        const id = (fila.id as string | undefined) ?? 'nota-nueva'
+        if (tabla.has(id) || ocultas.has(id)) {
+          return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "notas_pkey"' } }
+        }
         tabla.set(id, { ...fila, id })
         return { data: { id, slug: fila.slug }, error: null }
       },
@@ -100,6 +119,12 @@ const { publicarNota } = await import('@/actions/notas')
 
 /** "Ahora" en todos los casos: 13/12/2026 a las 12:00 en Mar del Plata. */
 const AHORA = '2026-12-13T15:00:00.000Z'
+
+// Los ids de nota son UUID: publicarNota rechaza otro formato (DEF-16).
+const ID_DE_CHARLIE = '0b6f3f9e-0000-4000-8000-000000000001'
+const ID_N1 = '0b6f3f9e-0000-4000-8000-000000000002'
+const ID_MAYO = '0b6f3f9e-0000-4000-8000-000000000003'
+const ID_NUEVO = '0b6f3f9e-0000-4000-8000-000000000004'
 
 const CHARLIE = { id: 'autor-charlie', firma_como: null }
 const TOMAS = { id: 'autor-tomas', firma_como: null }
@@ -129,6 +154,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(AHORA))
   tabla.clear()
+  ocultas.clear()
   escrituras = []
   errorAlEscribir = null
   autor = CHARLIE
@@ -231,21 +257,21 @@ describe('publicarNota — la firma', () => {
    * hay base); lo que se prueba es que el action no toca la firma.
    */
   it('editar una nota ajena: no cambia el autor', async () => {
-    tabla.set('nota-de-charlie', {
-      id: 'nota-de-charlie',
+    tabla.set(ID_DE_CHARLIE, {
+      id: ID_DE_CHARLIE,
       slug: NOTA.slug,
       autor_id: CHARLIE.id,
       publicada_en: '2026-12-13T14:00:00.000Z',
     })
     autor = TOMAS
 
-    const r = await publicarNota({ ...NOTA, titulo: 'Corregido por Tomas' }, 'nota-de-charlie')
+    const r = await publicarNota({ ...NOTA, titulo: 'Corregido por Tomas' }, ID_DE_CHARLIE)
 
-    expect(r).toEqual({ id: 'nota-de-charlie', slug: NOTA.slug })
+    expect(r).toEqual({ id: ID_DE_CHARLIE, slug: NOTA.slug })
     expect(escrituras).toHaveLength(1)
     expect(escrituras[0]?.op).toBe('update')
     expect(escrituras[0]?.fila).not.toHaveProperty('autor_id')
-    expect(tabla.get('nota-de-charlie')).toMatchObject({
+    expect(tabla.get(ID_DE_CHARLIE)).toMatchObject({
       autor_id: CHARLIE.id,
       titulo: 'Corregido por Tomas',
     })
@@ -263,13 +289,13 @@ describe('publicarNota — la fecha: elegida, guardada u hoy', () => {
   const GUARDADA_HACE_UNA_HORA = '2026-12-13T14:00:00.000Z'
 
   beforeEach(() => {
-    tabla.set('n-1', { id: 'n-1', slug: NOTA.slug, autor_id: CHARLIE.id, publicada_en: GUARDADA_HACE_UNA_HORA })
+    tabla.set(ID_N1, { id: ID_N1, slug: NOTA.slug, autor_id: CHARLIE.id, publicada_en: GUARDADA_HACE_UNA_HORA })
   })
 
   it('gana la elegida en el formulario, aunque la nota tenga otra guardada', async () => {
     const elegida = '2026-12-13T12:30:00.000Z'
 
-    await publicarNota({ ...NOTA, publicada_en: elegida }, 'n-1')
+    await publicarNota({ ...NOTA, publicada_en: elegida }, ID_N1)
 
     expect(escrituras[0]?.fila.publicada_en).toBe(elegida)
     expect(rutasRevalidadas()).toEqual(RUTAS_PUBLICAS)
@@ -277,7 +303,7 @@ describe('publicarNota — la fecha: elegida, guardada u hoy', () => {
   })
 
   it('sin elegida, conserva la guardada: republicar no refecha', async () => {
-    await publicarNota(NOTA, 'n-1')
+    await publicarNota(NOTA, ID_N1)
 
     expect(escrituras[0]?.fila.publicada_en).toBe(GUARDADA_HACE_UNA_HORA)
     expect(rutasRevalidadas()).toEqual(RUTAS_PUBLICAS)
@@ -297,9 +323,9 @@ describe('publicarNota — la fecha: elegida, guardada u hoy', () => {
    * archivo: corregirle un error de tipeo no la vuelve a anunciar.
    */
   it('republicar una nota vieja conserva su fecha y no la vuelve a postear', async () => {
-    tabla.set('n-mayo', { id: 'n-mayo', slug: NOTA.slug, autor_id: CHARLIE.id, publicada_en: '2026-05-10T21:00:00.000Z' })
+    tabla.set(ID_MAYO, { id: ID_MAYO, slug: NOTA.slug, autor_id: CHARLIE.id, publicada_en: '2026-05-10T21:00:00.000Z' })
 
-    await publicarNota(NOTA, 'n-mayo')
+    await publicarNota(NOTA, ID_MAYO)
 
     expect(escrituras[0]?.fila.publicada_en).toBe('2026-05-10T21:00:00.000Z')
     expect(rutasRevalidadas()).toEqual(RUTAS_PUBLICAS)
@@ -381,12 +407,36 @@ describe('publicarNota — la base falla', () => {
     expect(enviarAInngest).not.toHaveBeenCalled()
   })
 
-  it('editar una nota que no existe (o que RLS no deja ver): 404', async () => {
-    const r = await publicarNota(NOTA, 'no-existe')
+  /**
+   * Antes era "una nota que no existe: 404". Con el id que reserva el editor
+   * (DEF-16), un id que la base no tiene es una nota nueva y se crea con ese
+   * id; el 404 queda para la que existe y RLS no deja editar.
+   */
+  it('una nota que existe y RLS no deja editar: 404', async () => {
+    ocultas.add(ID_NUEVO)
+
+    const r = await publicarNota(NOTA, ID_NUEVO)
 
     expect(r.codigo).toBe('no_encontrada')
     expect(errorDeResultado(r).estado).toBe(404)
     expect(revalidatePath).not.toHaveBeenCalled()
     expect(enviarAInngest).not.toHaveBeenCalled()
+  })
+})
+
+describe('publicarNota — el id que reserva el editor (DEF-16)', () => {
+  it('un id que la base no tiene crea la nota con ese id', async () => {
+    const r = await publicarNota(NOTA, ID_NUEVO)
+
+    expect(r).toEqual({ id: ID_NUEVO, slug: NOTA.slug })
+    expect(tabla.get(ID_NUEVO)).toMatchObject({ estado: 'publicada', autor_id: CHARLIE.id })
+    expect(enviarAInngest).toHaveBeenCalledTimes(1)
+  })
+
+  it('un id que no es UUID es un dato inválido y no escribe nada', async () => {
+    const r = await publicarNota(NOTA, 'no-es-un-uuid')
+
+    expect(r.codigo).toBe('datos_invalidos')
+    expect(escrituras).toHaveLength(0)
   })
 })
