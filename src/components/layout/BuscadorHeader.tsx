@@ -108,6 +108,10 @@ export function BuscadorHeader() {
  * sabido que Enter alcanza. Ahora el campo aparece recién al tocar la lupa, y
  * un panel que se abre sin una salida visible deja a cualquiera buscando dónde
  * apretar.
+ *
+ * **La letra del campo es `text-base` (16 px) y no puede bajar de ahí.** Safari
+ * de iPhone agranda la página al enfocar un campo de menos de 16 px y no la
+ * vuelve a achicar (DEF-17). Medía 13,6 px. Lo cuida `e2e/buscador.spec.ts`.
  */
 function Formulario({ refCampo }: { refCampo: React.RefObject<HTMLInputElement | null> }) {
   return (
@@ -123,7 +127,7 @@ function Formulario({ refCampo }: { refCampo: React.RefObject<HTMLInputElement |
           name="q"
           type="search"
           placeholder="Buscar crónicas, jugadoras…"
-          className="tactil w-full min-w-0 bg-transparent font-display text-[0.85rem] text-header-text placeholder:text-header-text/70 focus:outline-none"
+          className="tactil w-full min-w-0 bg-transparent font-display text-base text-header-text placeholder:text-header-text/70 focus:outline-none"
         />
       </div>
       <button

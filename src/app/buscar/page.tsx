@@ -58,7 +58,7 @@ export default async function Buscar({ searchParams }: Params) {
               type="search"
               defaultValue={pedido.estado === 'listo' ? pedido.termino : ''}
               placeholder="Crónicas, jugadoras, rivales…"
-              className="w-full bg-transparent py-2 font-display text-[0.95rem] outline-none placeholder:text-text-muted"
+              className="w-full bg-transparent py-2 font-display text-base outline-none placeholder:text-text-muted"
             />
           </div>
           <button
