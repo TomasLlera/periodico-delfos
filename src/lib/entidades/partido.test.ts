@@ -184,3 +184,48 @@ describe('avisosDePartido', () => {
     expect(avisos[0]).toContain('programado')
   })
 })
+
+/**
+ * DEF-01 (#11): la ficha del partido dejaba guardar 2–3 sin un solo gol en la
+ * planilla, y nadie se enteraba. Ahora avisa, sin bloquear: puede faltar cargar
+ * goles o puede estar mal el resultado, y eso lo decide quien vio el partido.
+ */
+describe('avisosDePartido con los goles de la planilla', () => {
+  const equipos = [
+    { id: ALDOSIVI, es_aldosivi: true },
+    { id: CLAYPOLE, es_aldosivi: false },
+  ]
+  const DOS_TRES = {
+    equipo_local_id: ALDOSIVI,
+    equipo_visitante_id: CLAYPOLE,
+    estado: 'finalizado' as const,
+    goles_local: 2,
+    goles_visitante: 3,
+  }
+
+  it('avisa si el resultado no coincide con los goles cargados', () => {
+    const avisos = avisosDePartido(DOS_TRES, equipos, { local: 0, visitante: 0 })
+    expect(avisos).toEqual([
+      'El resultado dice 2–3, pero en la planilla hay 0–0 en goles cargados. Se puede guardar igual: revisá si falta cargar goles o si el resultado está mal.',
+    ])
+  })
+
+  it('avisa también si sobran goles en la planilla', () => {
+    const avisos = avisosDePartido(DOS_TRES, equipos, { local: 2, visitante: 4 })
+    expect(avisos[0]).toContain('en la planilla hay 2–4')
+  })
+
+  it('no avisa si coinciden', () => {
+    expect(avisosDePartido(DOS_TRES, equipos, { local: 2, visitante: 3 })).toEqual([])
+  })
+
+  it('no avisa sin resultado escrito', () => {
+    expect(
+      avisosDePartido({ ...DOS_TRES, goles_local: null, goles_visitante: null }, equipos, { local: 1, visitante: 0 }),
+    ).toEqual([])
+  })
+
+  it('no avisa en un partido nuevo, que todavía no tiene planilla', () => {
+    expect(avisosDePartido(DOS_TRES, equipos, null)).toEqual([])
+  })
+})
