@@ -7,6 +7,7 @@ import { BotonBorrar } from '@/components/admin/BotonBorrar'
 import { FormularioPartido } from '@/components/admin/FormularioPartido'
 import { isoALocal } from '@/lib/entidades/campos'
 import { etiquetaDePartido } from '@/lib/partido'
+import { golesPorEquipo } from '@/lib/planilla'
 import { getEquipos } from '@/lib/supabase/queries/equipos'
 import { getPartidoPorId } from '@/lib/supabase/queries/partidos'
 import { getTemporadaActiva, getTemporadas } from '@/lib/supabase/queries/temporadas'
@@ -71,6 +72,7 @@ export default async function EditarPartido({ params }: Params) {
         equipos={equipos}
         fechaHoraInicial={isoALocal(partido.fecha_hora)}
         temporadaActivaId={activa?.id ?? null}
+        golesCargados={golesPorEquipo(partido.eventos, partido)}
       />
 
       <div className="mt-8 border-t border-border pt-4">

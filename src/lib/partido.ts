@@ -6,6 +6,7 @@
  */
 
 import { fechaLarga } from '@/lib/formato'
+import { golesPorEquipo } from '@/lib/planilla'
 import type {
   Equipo,
   EstadoPartido,
@@ -462,4 +463,42 @@ export function golesResumidos(
   })
 
   return { lineas, restantes: Math.max(0, goles.length - lineas.length) }
+}
+
+/**
+ * El texto que la línea de tiempo pone en lugar de, o arriba de, los eventos.
+ * `null` cuando no hace falta ninguno.
+ *
+ * **Un partido con goles no puede decir "sin goles" (DEF-01, #11).** La fecha 6
+ * mostraba 2–3 y abajo "Sin goles ni tarjetas cargadas": el resultado se
+ * escribe en la ficha del partido y los goles en la planilla, y que falte lo
+ * segundo no dice nada de lo primero. El texto viejo queda sólo para lo que de
+ * verdad describe, un 0–0 sin eventos.
+ *
+ * Los goles se cuentan con `golesPorEquipo()`, la misma cuenta que usa la
+ * planilla del panel (el gol en contra suma al otro equipo). Si de cualquiera
+ * de los dos lados hay menos goles cargados que en el resultado, falta
+ * detalle, aunque haya tarjetas o cambios cargados. No se inventa nada para
+ * llenarlo (regla 2): lo carga quien vio el partido.
+ */
+export function mensajeDeLineaDeTiempo(
+  partido: Pick<
+    PartidoCompleto,
+    'estado' | 'goles_local' | 'goles_visitante' | 'eventos' | 'equipo_local_id' | 'equipo_visitante_id'
+  >,
+): string | null {
+  const hayEventos = partido.eventos.length > 0
+
+  if (!hayEventos && partido.estado === 'programado') return 'El partido todavía no se jugó.'
+
+  if (partido.goles_local !== null && partido.goles_visitante !== null) {
+    const cargados = golesPorEquipo(partido.eventos, partido)
+    if (cargados.local < partido.goles_local || cargados.visitante < partido.goles_visitante) {
+      return 'Detalle de goles no cargado.'
+    }
+  }
+
+  if (!hayEventos) return 'Sin goles ni tarjetas cargadas en este partido.'
+
+  return null
 }
