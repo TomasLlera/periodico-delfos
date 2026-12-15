@@ -101,6 +101,28 @@ export async function marcarFallo(
 }
 
 /**
+ * Deja el motivo en todas las redes de la nota que **no salieron**, cuando la
+ * nota no se puede postear (DEF-21): se archivó, volvió a borrador o quedó
+ * fechada como archivo.
+ *
+ * Es lo que ve quien apretó "Reintentar" en /admin/posteos: sin esto el
+ * reintento no hace nada y la fila sigue diciendo el error de antes.
+ *
+ * **Un solo `update` con `status <> 'success'`**, sin leer antes: lo que ya
+ * salió no se toca nunca —decir que falló sería mentir sobre algo que está
+ * publicado— y la condición va en la misma sentencia, así que no hay carrera.
+ * No crea filas: una red que nunca se intentó no tiene nada que explicar.
+ */
+export async function anotarNoSePostea(notaId: string, motivo: string): Promise<void> {
+  const supabase = createAdminClient()
+  await supabase
+    .from('social_posts')
+    .update({ status: 'failed' as const, error_message: motivo })
+    .eq('nota_id', notaId)
+    .neq('status', 'success')
+}
+
+/**
  * Deja constancia de una red que **no se intentó**, con el motivo.
  *
  * Sin esto, una red sin credenciales simplemente no aparece en el panel, y la

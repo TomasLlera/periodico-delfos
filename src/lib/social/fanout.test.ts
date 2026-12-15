@@ -3,6 +3,7 @@ import {
   agotada,
   explicarSalteo,
   INTENTOS_MAXIMOS,
+  motivoParaNoPostear,
   planDeFanout,
   redesAIntentar,
 } from './fanout'
@@ -150,5 +151,34 @@ describe('planDeFanout forzado', () => {
   it('y una sin credenciales tampoco: forzar no las inventa', () => {
     const plan = planDeFanout(TODAS, [], (red) => red !== 'x', true)
     expect(redesAIntentar(plan)).not.toContain('x')
+  })
+})
+
+describe('motivoParaNoPostear (DEF-21)', () => {
+  const HOY = '2026-12-13T15:00:00.000Z'
+  const publicada = (publicada_en: string | null) => ({ estado: 'publicada' as const, publicada_en })
+
+  it('una nota de hoy, sin filas, se postea (referencia: el evento)', () => {
+    expect(motivoParaNoPostear(publicada(HOY), [], Date.parse('2026-12-13T15:00:05.000Z'))).toBeNull()
+  })
+
+  it('refechada a 2023 después del primer posteo: es archivo', () => {
+    const motivo = motivoParaNoPostear(publicada('2023-04-02T21:00:00.000Z'), [{ created_at: HOY }], undefined)
+    expect(motivo).toContain('archivo')
+  })
+
+  it('la referencia es el primer posteo, no el último', () => {
+    const filas = [{ created_at: '2026-12-20T10:00:00.000Z' }, { created_at: '2026-12-13T15:01:00.000Z' }]
+    expect(motivoParaNoPostear(publicada(HOY), filas, undefined)).toBeNull()
+  })
+
+  it('sin filas y sin momento del evento no inventa una referencia', () => {
+    expect(motivoParaNoPostear(publicada('2023-04-02T21:00:00.000Z'), [], undefined)).toBeNull()
+  })
+
+  it('una nota que no está publicada no se postea, diga lo que diga la fecha', () => {
+    expect(motivoParaNoPostear({ estado: 'archivada', publicada_en: HOY }, [], undefined)).toBe(
+      'No se posteó: la nota está archivada.',
+    )
   })
 })

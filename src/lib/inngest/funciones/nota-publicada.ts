@@ -1,7 +1,8 @@
 import { inngest, notaPublicada } from '@/lib/inngest/client'
 import { componerCopy } from '@/lib/social/compose'
-import { agotada, explicarSalteo, planDeFanout } from '@/lib/social/fanout'
+import { agotada, explicarSalteo, motivoParaNoPostear, planDeFanout } from '@/lib/social/fanout'
 import {
+  anotarNoSePostea,
   marcarEnCurso,
   marcarExito,
   marcarFallo,
@@ -54,20 +55,25 @@ export const postearNota = inngest.createFunction(
      */
     const nota = await step.run('leer-la-nota', () => getNotaParaPostear(notaId))
 
+    // Eliminada: no hay dónde dejar el motivo, porque `social_posts` cae en
+    // cascada con la nota. Queda en el log.
     if (!nota) {
       logger.warn(`La nota ${slug} ya no existe: no hay nada que postear.`)
       return { posteadas: [] as Red[] }
     }
 
-    // Republicar una nota despublicada dispararía esto de nuevo; si mientras
-    // tanto volvió a borrador, postearla sería publicar en las redes algo que
-    // el sitio no muestra.
-    if (nota.estado !== 'publicada') {
-      logger.warn(`La nota ${slug} no está publicada: no se postea.`)
+    const registros = await step.run('leer-los-posteos', () => registrosDeNota(notaId))
+
+    // Archivada, en borrador, programada o fechada como archivo: no se postea,
+    // **ni con un reintento forzado** (DEF-21). Postearla sería publicar en las
+    // redes algo que el sitio no muestra, o anunciar como de hoy una nota de
+    // archivo. El motivo queda en `social_posts`, que es lo que mira el panel.
+    const motivo = motivoParaNoPostear(nota, registros, event.ts)
+    if (motivo) {
+      logger.warn(`${slug}: ${motivo}`)
+      await step.run('anotar-no-se-postea', () => anotarNoSePostea(notaId, motivo))
       return { posteadas: [] as Red[] }
     }
-
-    const registros = await step.run('leer-los-posteos', () => registrosDeNota(notaId))
 
     const plan = planDeFanout(
       nota.redes,
